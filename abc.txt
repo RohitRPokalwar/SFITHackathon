@@ -1,0 +1,16 @@
+customer csv
+user_id,name,age,gender,city,occupation,employment_type,monthly_salary,credit_score,loan_amount,emi_amount,credit_limit,savings_balance_initial,account_balance_current,account_open_days,product_type,loan_count,customer_id
+
+payments csv
+user_id,loan_id,date,emi_amount,emi_paid,days_late,outstanding_balance,penalty_applied,payment_mode,customer_id
+USR-100000,LN-USR-100000,2025-01-05,17044,17044,0,1659852.21,0,NEFT,USR-100000
+
+salary csv
+user_id,date,salary_amount,income_type,credit_delay_days,income_source,bonus_amount,customer_id
+
+transaction csv
+user_id,transaction_id,date,amount,type,category,channel,balance_after,customer_id,txn_id,txn_type
+
+weekly behavior from all csv 
+user_id,week_number,year,stress_level,salary_delay_days,savings_balance,savings_wow_delta_pct,atm_withdrawal_count_7d,atm_withdrawal_amount_7d,discretionary_spend_7d,lending_upi_count_7d,lending_upi_amount_7d,failed_autodebit_count,utility_payment_delay_days,gambling_spend_7d,credit_utilization,net_cashflow_7d,will_default_next_30d,customer_id
+USR-100000,1,2025,0,6,94580,-21.89,3,12716,4435,2,8661,0,1,2180,0.3044,-26510,0,USR-100000
