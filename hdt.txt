@@ -1,0 +1,326 @@
+python -u backend/training/train_all.py
+]633;C======================================================================
+
+  MASTER TRAINING PIPELINE
+
+  Pre-Delinquency Intervention Engine - Team Code Atlantis
+
+======================================================================
+
+
+
+======================================================================
+
+  Running: LightGBM Training (Behavioral)
+
+======================================================================
+
+C:\Users\RRP\AppData\Local\Programs\Python\Python313\Lib\site-packages\shap\explainers\_tree.py:587: UserWarning: LightGBM binary classifier with TreeExplainer shap values output has changed to a list of ndarray
+
+  warnings.warn(
+
+C:\Users\RRP\SFIT-MUMBAI2\backend\training\train_lightgbm.py:231: FutureWarning: The NumPy global RNG was seeded by calling `np.random.seed`. In a future version this function will no longer use the global RNG. Pass `rng` explicitly to opt-in to the new behaviour and silence this warning.
+
+  shap.summary_plot(shap_values, X_test_sample, feature_names=FEATURES,
+
+C:\Users\RRP\SFIT-MUMBAI2\backend\training\train_lightgbm.py:240: FutureWarning: The NumPy global RNG was seeded by calling `np.random.seed`. In a future version this function will no longer use the global RNG. Pass `rng` explicitly to opt-in to the new behaviour and silence this warning.
+
+  shap.summary_plot(shap_values, X_test_sample, feature_names=FEATURES,
+
+======================================================================
+
+  LightGBM Training — Behavioral Risk Agent
+
+======================================================================
+
+  Loaded 780000 rows, 40.8% positive rate
+
+  Train: 600000 rows (weeks 1-40)
+
+  Test:  180000 rows (weeks 41-52)
+
+
+
+  --- Fold 1/5 ---
+
+Training until validation scores don't improve for 50 rounds
+
+[100]	valid_0's auc: 0.77264
+
+[200]	valid_0's auc: 0.772853
+
+Early stopping, best iteration is:
+
+[184]	valid_0's auc: 0.772897
+
+  Fold 1 AUC: 0.7729 (best iter: 184)
+
+
+
+  --- Fold 2/5 ---
+
+Training until validation scores don't improve for 50 rounds
+
+[100]	valid_0's auc: 0.769579
+
+[200]	valid_0's auc: 0.769774
+
+Early stopping, best iteration is:
+
+[156]	valid_0's auc: 0.769818
+
+  Fold 2 AUC: 0.7698 (best iter: 156)
+
+
+
+  --- Fold 3/5 ---
+
+Training until validation scores don't improve for 50 rounds
+
+[100]	valid_0's auc: 0.773079
+
+Early stopping, best iteration is:
+
+[149]	valid_0's auc: 0.773346
+
+  Fold 3 AUC: 0.7733 (best iter: 149)
+
+
+
+  --- Fold 4/5 ---
+
+Training until validation scores don't improve for 50 rounds
+
+[100]	valid_0's auc: 0.773267
+
+[200]	valid_0's auc: 0.773593
+
+Early stopping, best iteration is:
+
+[164]	valid_0's auc: 0.773627
+
+  Fold 4 AUC: 0.7736 (best iter: 164)
+
+
+
+  --- Fold 5/5 ---
+
+Training until validation scores don't improve for 50 rounds
+
+[100]	valid_0's auc: 0.77154
+
+[200]	valid_0's auc: 0.771776
+
+Early stopping, best iteration is:
+
+[204]	valid_0's auc: 0.771796
+
+  Fold 5 AUC: 0.7718 (best iter: 204)
+
+
+
+  CV Mean AUC: 0.7723 +/- 0.0014
+
+
+
+  Retraining on full train set with n_estimators=171...
+
+
+
+  Test ROC-AUC: 0.7883
+
+  Test PR-AUC:  0.8081
+
+
+
+  Classification Report (threshold=0.45):
+
+              precision    recall  f1-score   support
+
+
+
+  No Default       0.82      0.39      0.53     81131
+
+     Default       0.65      0.93      0.77     98869
+
+
+
+    accuracy                           0.69    180000
+
+   macro avg       0.74      0.66      0.65    180000
+
+weighted avg       0.73      0.69      0.66    180000
+
+
+
+  Confusion Matrix:
+
+[[31655 49476]
+
+ [ 6743 92126]]
+
+
+
+  Computing SHAP values...
+
+  Saved reports/shap_summary.png
+
+  Saved reports/shap_beeswarm.png
+
+  Saved model: C:\Users\RRP\SFIT-MUMBAI2\backend\models\lgbm_model.pkl
+
+  Saved OOF predictions: C:\Users\RRP\SFIT-MUMBAI2\backend\models\lgbm_oof_preds.npy
+
+
+
+  [OK] LightGBM training complete!
+
+
+
+======================================================================
+
+  Running: XGBoost Training (Financial Strength)
+
+======================================================================
+
+======================================================================
+
+  XGBoost Training — Financial Strength Model
+
+======================================================================
+
+  Test ROC-AUC: 0.8825
+
+  Test PR-AUC:  0.9962
+
+
+
+  Classification report (threshold=0.5):
+
+              precision    recall  f1-score   support
+
+
+
+  No Default       0.09      0.01      0.02        80
+
+     Default       0.97      1.00      0.98      2920
+
+
+
+    accuracy                           0.97      3000
+
+   macro avg       0.53      0.50      0.50      3000
+
+weighted avg       0.95      0.97      0.96      3000
+
+
+
+  Saved model: C:\Users\RRP\SFIT-MUMBAI2\backend\models\xgb_model.pkl
+
+
+
+======================================================================
+
+  Running: LSTM Training (Time Trends)
+
+======================================================================
+
+======================================================================
+
+  LSTM Training — Time-based Trend Model
+
+======================================================================
+
+Traceback (most recent call last):
+
+  File "C:\Users\RRP\SFIT-MUMBAI2\backend\training\train_lstm.py", line 212, in <module>
+
+    train_lstm()
+
+    ~~~~~~~~~~^^
+
+  File "C:\Users\RRP\SFIT-MUMBAI2\backend\training\train_lstm.py", line 105, in train_lstm
+
+    df = pd.read_csv(os.path.join(ROOT, "data", "weekly_behavior.csv"))
+
+  File "C:\Users\RRP\AppData\Local\Programs\Python\Python313\Lib\site-packages\pandas\io\parsers\readers.py", line 1026, in read_csv
+
+    return _read(filepath_or_buffer, kwds)
+
+  File "C:\Users\RRP\AppData\Local\Programs\Python\Python313\Lib\site-packages\pandas\io\parsers\readers.py", line 626, in _read
+
+    return parser.read(nrows)
+
+           ~~~~~~~~~~~^^^^^^^
+
+  File "C:\Users\RRP\AppData\Local\Programs\Python\Python313\Lib\site-packages\pandas\io\parsers\readers.py", line 1968, in read
+
+    df = DataFrame(
+
+        new_col_dict,
+
+    ...<2 lines>...
+
+        copy=not using_copy_on_write(),
+
+    )
+
+  File "C:\Users\RRP\AppData\Local\Programs\Python\Python313\Lib\site-packages\pandas\core\frame.py", line 778, in __init__
+
+    mgr = dict_to_mgr(data, index, columns, dtype=dtype, copy=copy, typ=manager)
+
+  File "C:\Users\RRP\AppData\Local\Programs\Python\Python313\Lib\site-packages\pandas\core\internals\construction.py", line 503, in dict_to_mgr
+
+    return arrays_to_mgr(arrays, columns, index, dtype=dtype, typ=typ, consolidate=copy)
+
+  File "C:\Users\RRP\AppData\Local\Programs\Python\Python313\Lib\site-packages\pandas\core\internals\construction.py", line 152, in arrays_to_mgr
+
+    return create_block_manager_from_column_arrays(
+
+        arrays, axes, consolidate=consolidate, refs=refs
+
+    )
+
+  File "C:\Users\RRP\AppData\Local\Programs\Python\Python313\Lib\site-packages\pandas\core\internals\managers.py", line 2139, in create_block_manager_from_column_arrays
+
+    blocks = _form_blocks(arrays, consolidate, refs)
+
+  File "C:\Users\RRP\AppData\Local\Programs\Python\Python313\Lib\site-packages\pandas\core\internals\managers.py", line 2212, in _form_blocks
+
+    values, placement = _stack_arrays(list(tup_block), dtype)
+
+                        ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+
+  File "C:\Users\RRP\AppData\Local\Programs\Python\Python313\Lib\site-packages\pandas\core\internals\managers.py", line 2252, in _stack_arrays
+
+    stacked = np.empty(shape, dtype=dtype)
+
+numpy._core._exceptions._ArrayMemoryError: Unable to allocate 5.95 MiB for an array with shape (1, 780000) and data type float64
+
+  [FAIL] LSTM Training (Time Trends) failed with exit code 1
+
+
+
+======================================================================
+
+  TRAINING SUMMARY
+
+======================================================================
+
+  [OK] LightGBM Training (Behavioral)
+
+  [OK] XGBoost Training (Financial Strength)
+
+  [FAIL] LSTM Training (Time Trends)
+
+
+
+  Model artifacts in C:\Users\RRP\SFIT-MUMBAI2\backend\models:
+
+    [OK] lgbm_model.pkl
+
+    [OK] xgb_model.pkl
+
+    [MISSING] lstm_model.pt
+
+    [MISSING] lstm_scaler.pkl

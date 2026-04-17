@@ -16,33 +16,32 @@ lightgbm:
   random_state: 42
   n_jobs: -1
 
-gru:
+xgboost:
+  objective: binary:logistic
+  eval_metric: auc
+  max_depth: 5
+  learning_rate: 0.06
+  subsample: 0.85
+  colsample_bytree: 0.85
+  n_estimators: 450
+  reg_lambda: 1.0
+  random_state: 42
+  n_jobs: -1
+
+lstm:
   seq_len: 8
-  hidden1: 64
-  hidden2: 32
-  dropout: 0.3
-  epochs: 30
+  hidden_size: 64
+  num_layers: 1
+  dropout: 0.25
+  epochs: 12
   batch_size: 512
   lr: 0.001
   weight_decay: 0.0001
-  pos_weight: 4.0
-
-ensemble:
-  C: 1.0
-  max_iter: 1000
-  n_meta_features: 5
-  features:
-    - lgbm_prob
-    - gru_prob
-    - week_number
-    - stress_level
-    - credit_utilization
-
-isolation_forest:
-  n_estimators: 200
-  contamination: 0.08   
+  pos_weight: 3.0
 
 features:
+  # Behavioral Risk Agent (per requirement: use LightGBM)
+  # Trained on weekly_behavior + transaction aggregates joined during training.
   tabular:
     - salary_delay_days
     - savings_wow_delta_pct
@@ -56,11 +55,15 @@ features:
     - gambling_spend_7d
     - credit_utilization
     - net_cashflow_7d
-    - customer_segment
-    - round_number_withdrawal_count_7d
-    - weekend_spend_ratio
-    - net_cashflow_trend_slope
+    - stress_level
+    # transaction aggregates (computed from transactions.csv in training)
+    - tx_debit_amount_7d
+    - tx_credit_amount_7d
+    - tx_debit_count_7d
+    - tx_failed_count_7d
+    - tx_upi_lending_amount_7d
 
+  # LSTM uses only weekly_behavior (time series).
   sequence:
     - salary_delay_days
     - savings_wow_delta_pct
@@ -74,7 +77,26 @@ features:
     - gambling_spend_7d
     - credit_utilization
     - net_cashflow_7d
-    - customer_segment
-    - round_number_withdrawal_count_7d
-    - weekend_spend_ratio
-    - net_cashflow_trend_slope
+    - stress_level
+
+  # XGBoost uses customers + salary + payments (financial strength).
+  financial:
+    - age
+    - monthly_salary
+    - credit_score
+    - loan_amount
+    - emi_amount
+    - credit_limit
+    - savings_balance_initial
+    - account_balance_current
+    - account_open_days
+    - loan_count
+    - salary_mean
+    - salary_std
+    - salary_max_delay_days
+    - salary_bonus_sum
+    - pay_late_rate
+    - pay_mean_days_late
+    - pay_missed_rate
+    - pay_penalty_rate
+    - pay_outstanding_ratio

@@ -50,7 +50,7 @@ app.add_middleware(
 DATA_DIR = os.environ.get("DATA_DIR", os.path.join(ROOT, "data"))
 DATA_FILES = {
     "customers": "customers.csv",
-    "weekly": "weekly_behavioral_features.csv",
+    "weekly": "weekly_behavior.csv",
     "interventions": "intervention_log.csv",
     "scored": "scored_customers.json",
     "transactions": "transactions.csv",
@@ -62,7 +62,7 @@ def load_data():
     data = {}
     try:
         data["customers"] = pd.read_csv(os.path.join(DATA_DIR, "customers.csv"))
-        data["weekly"] = pd.read_csv(os.path.join(DATA_DIR, "weekly_behavioral_features.csv"))
+        data["weekly"] = pd.read_csv(os.path.join(DATA_DIR, "weekly_behavior.csv"))
         data["interventions"] = pd.read_csv(os.path.join(DATA_DIR, "intervention_log.csv"))
         try:
             with open(os.path.join(DATA_DIR, "scored_customers.json"), "r") as f:
@@ -460,8 +460,7 @@ def get_agent():
 def models_available():
     """Check if trained models are available."""
     models_dir = os.path.join(ROOT, "models")
-    required = ["lgbm_model.pkl", "gru_model.pt", "gru_scaler.pkl",
-                "ensemble_meta.pkl", "isolation_forest.pkl"]
+    required = ["lgbm_model.pkl", "lstm_model.pt", "lstm_scaler.pkl"]
     return all(os.path.exists(os.path.join(models_dir, f)) for f in required)
 
 
@@ -564,7 +563,7 @@ async def get_model_info():
         models_loaded=models_available(),
         model_files=model_files,
         feature_columns=RiskPredictor.FEATURE_COLS,
-        training_source="Lending Club 2014-2018 (2M+ loans)"
+        training_source="Final Architecture synthetic banking dataset (15,000 users)"
     )
 
 

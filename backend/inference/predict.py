@@ -1,7 +1,11 @@
 """
-Risk Predictor Module — Real Data Models
-Combines LightGBM + GRU + Ensemble + Isolation Forest
-trained on the Lending Club dataset (train_real_data.py).
+Risk Predictor Module — Final Architecture Models
+Uses ONLY:
+  - LightGBM (behavioral risk agent)
+  - LSTM (time trends)
+  - XGBoost (financial strength; used when customer profile is available)
+
+Target: will_default_next_30d
 """
 
 import random
@@ -22,38 +26,35 @@ np.random.seed(42)
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
+def _pick_id_col(df: pd.DataFrame) -> str:
+    return "user_id" if "user_id" in df.columns else "customer_id"
 
-# ── GRU Model Architecture ─────────────────────────────────
-# Must exactly match the architecture in train_real_data.py
-class GRUModel(nn.Module):
-    """GRU model matching train_gru.py architecture."""
 
-    def __init__(self, input_size, hidden1=64, hidden2=32, dropout=0.3):
+class LSTMModel(nn.Module):
+    def __init__(self, input_size: int, hidden_size: int = 64, num_layers: int = 1, dropout: float = 0.25):
         super().__init__()
-        self.gru1 = nn.GRU(input_size=input_size, hidden_size=hidden1,
-                           batch_first=True)
-        self.gru2 = nn.GRU(input_size=hidden1, hidden_size=hidden2,
-                           batch_first=True)
-        self.fc1 = nn.Linear(hidden2, 16)
-        self.relu = nn.ReLU()
-        self.dropout = nn.Dropout(dropout)
-        self.fc2 = nn.Linear(16, 1)
-        self.sigmoid = nn.Sigmoid()
+        self.lstm = nn.LSTM(
+            input_size=input_size,
+            hidden_size=hidden_size,
+            num_layers=num_layers,
+            batch_first=True,
+            dropout=dropout if num_layers > 1 else 0.0,
+        )
+        self.fc = nn.Sequential(
+            nn.Linear(hidden_size, 32),
+            nn.ReLU(),
+            nn.Dropout(dropout),
+            nn.Linear(32, 1),
+        )
 
     def forward(self, x):
-        out, _ = self.gru1(x)
-        out, _ = self.gru2(out)
-        out = out[:, -1, :]
-        out = self.fc1(out)
-        out = self.relu(out)
-        out = self.dropout(out)
-        out = self.fc2(out)
-        out = self.sigmoid(out)
-        return out
+        out, _ = self.lstm(x)
+        last = out[:, -1, :]
+        return self.fc(last).squeeze(-1)
 
 
 class RiskPredictor:
-    """Combined risk prediction using all 4 trained models."""
+    """Risk prediction using the Final Architecture models."""
 
     FEATURE_COLS = [
         "salary_delay_days", "savings_wow_delta_pct", "atm_withdrawal_count_7d",
@@ -84,36 +85,37 @@ class RiskPredictor:
             self.thresholds = yaml.safe_load(f)
 
         self.features = self.config["features"]["tabular"]
+        self.seq_features = self.config["features"]["sequence"]
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
         models_dir = os.path.join(ROOT, "models")
 
-        # Load tabular models
+        # Load models
         self.lgbm = joblib.load(os.path.join(models_dir, "lgbm_model.pkl"))
-        self.iso_forest = joblib.load(os.path.join(models_dir, "isolation_forest.pkl"))
-        self.ensemble_meta = joblib.load(os.path.join(models_dir, "ensemble_meta.pkl"))
-        self.gru_scaler = joblib.load(os.path.join(models_dir, "gru_scaler.pkl"))
+        try:
+            self.xgb = joblib.load(os.path.join(models_dir, "xgb_model.pkl"))
+        except Exception:
+            self.xgb = None
 
-        # Load GRU model (architecture from train_real_data.py)
-        gru_cfg = self.config["gru"]
-        self.gru = GRUModel(
-            input_size=len(self.features),
-            hidden1=gru_cfg["hidden1"],
-            hidden2=gru_cfg["hidden2"],
-            dropout=gru_cfg["dropout"]
+        # LSTM artifacts
+        self.lstm_scaler = joblib.load(os.path.join(models_dir, "lstm_scaler.pkl"))
+        ckpt = torch.load(os.path.join(models_dir, "lstm_model.pt"), map_location=self.device)
+        lstm_cfg = self.config.get("lstm", {})
+        self.lstm = LSTMModel(
+            input_size=len(self.seq_features),
+            hidden_size=int(lstm_cfg.get("hidden_size", 64)),
+            num_layers=int(lstm_cfg.get("num_layers", 1)),
+            dropout=float(lstm_cfg.get("dropout", 0.25)),
         ).to(self.device)
-        self.gru.load_state_dict(
-            torch.load(os.path.join(models_dir, "gru_model.pt"),
-                        weights_only=True, map_location=self.device))
-        self.gru.eval()
+        self.lstm.load_state_dict(ckpt["state_dict"])
+        self.lstm.eval()
 
         # SHAP explainer (lazy-loaded)
         self._shap_explainer = None
 
         # Load behavioral data (for customer-based lookups)
         try:
-            self.weekly_df = pd.read_csv(
-                os.path.join(ROOT, "data", "weekly_behavioral_features.csv"))
+            self.weekly_df = pd.read_csv(os.path.join(ROOT, "data", "weekly_behavior.csv"))
             self.customers_df = pd.read_csv(
                 os.path.join(ROOT, "data", "customers.csv"))
         except Exception:
@@ -138,14 +140,12 @@ class RiskPredictor:
     # ── Direct prediction from raw features ──────────────────
 
     def predict_from_features(self, feature_values: dict):
-        """Predict risk from raw Lending Club feature values.
+        """Predict behavioral risk from a single feature vector.
 
-        Args:
-            feature_values: dict with feature names as keys
-                e.g. {"total_rec_prncp": 5000, "total_rec_int": 1200, ...}
-
-        Returns:
-            Full prediction dict with all model outputs
+        This endpoint stays backward-compatible with the website UI:
+        - returns keys: lgbm_prob, gru_prob, ensemble_prob, anomaly_flag, risk_level, SHAP fields
+        - BUT: gru_prob is now the LSTM probability (time trend proxy)
+        - ensemble_prob is a weighted blend of LightGBM + LSTM
         """
         x = np.array([[feature_values.get(f, 0.0) for f in self.features]],
                       dtype=np.float32)
@@ -153,31 +153,24 @@ class RiskPredictor:
         # ── LightGBM ──
         lgbm_prob = float(self.lgbm.predict(x)[0])
 
-        # ── GRU (simulate sequence by repeating the feature vector) ──
-        seq_len = self.config["gru"]["seq_len"]
-        x_seq = np.tile(x, (seq_len, 1))  # (seq_len, n_features)
-        x_scaled = self.gru_scaler.transform(x_seq).reshape(1, seq_len, len(self.features))
+        # ── LSTM (simulate sequence by repeating the feature vector mapped to seq_features) ──
+        seq_len = int(self.config.get("lstm", {}).get("seq_len", 8))
+        seq_vec = np.array([[feature_values.get(f, 0.0) for f in self.seq_features]], dtype=np.float32)
+        seq = np.tile(seq_vec, (seq_len, 1))  # (seq_len, n_features)
+        seq_scaled = self.lstm_scaler.transform(seq).reshape(1, seq_len, len(self.seq_features))
         with torch.no_grad():
-            seq_tensor = torch.FloatTensor(x_scaled).to(self.device)
-            gru_prob = float(self.gru(seq_tensor).cpu().numpy().flatten()[0])
+            logits = self.lstm(torch.tensor(seq_scaled, dtype=torch.float32, device=self.device))
+            lstm_prob = float(torch.sigmoid(logits).cpu().numpy().flatten()[0])
 
-        # ── Isolation Forest (uses 5 specific features) ──
-        iso_features = ["atm_withdrawal_amount_7d", "lending_upi_amount_7d",
-                        "net_cashflow_7d", "credit_utilization", "failed_autodebit_count"]
-        iso_indices = [self.features.index(f) for f in iso_features]
-        x_iso = x[:, iso_indices]
-        anomaly_flag = bool(self.iso_forest.predict(x_iso)[0] == -1)
+        # Simple rule-based anomaly flag (we removed Isolation Forest)
+        anomaly_flag = bool(
+            float(feature_values.get("failed_autodebit_count", 0) or 0) >= 3
+            or float(feature_values.get("credit_utilization", 0) or 0) >= 0.92
+            or float(feature_values.get("salary_delay_days", 0) or 0) >= 12
+        )
 
-        # ── Ensemble (5 meta-features) ──
-        c_util_idx = self.features.index("credit_utilization")
-        credit_utilization = x[0, c_util_idx]
-        # Assume latest week (52) and default/medium stress level (1) if single prediction
-        meta_x = np.array([[lgbm_prob, gru_prob, 52.0/52.0, 1.0/2.0, credit_utilization]])
-        ensemble_prob = float(self.ensemble_meta.predict_proba(meta_x)[:, 1][0])
-
-        # Anomaly escalation
-        if anomaly_flag and ensemble_prob >= 0.50:
-            ensemble_prob = max(ensemble_prob, self.th_high)
+        # Blend (behavior agent driven primarily by LightGBM)
+        ensemble_prob = float(np.clip(0.65 * lgbm_prob + 0.35 * lstm_prob, 0.0, 1.0))
 
         # Risk level
         if ensemble_prob >= self.th_high:
@@ -189,14 +182,14 @@ class RiskPredictor:
 
         # SHAP explanation — pass real model outputs for AI-powered narrative
         shap_result = self._compute_shap(
-            x, lgbm_prob=lgbm_prob, gru_prob=gru_prob,
+            x, lgbm_prob=lgbm_prob, lstm_prob=lstm_prob,
             ensemble_prob=ensemble_prob, anomaly_flag=anomaly_flag,
             risk_level=risk_level
         )
 
         return {
             "lgbm_prob": round(lgbm_prob, 4),
-            "gru_prob": round(gru_prob, 4),
+            "gru_prob": round(lstm_prob, 4),  # backward-compatible key
             "ensemble_prob": round(ensemble_prob, 4),
             "anomaly_flag": anomaly_flag,
             "risk_level": risk_level,
@@ -207,7 +200,7 @@ class RiskPredictor:
             "confidence": shap_result["confidence"]
         }
 
-    def _compute_shap(self, x, lgbm_prob=0.0, gru_prob=0.0, ensemble_prob=0.0, anomaly_flag=False, risk_level="LOW"):
+    def _compute_shap(self, x, lgbm_prob=0.0, lstm_prob=0.0, ensemble_prob=0.0, anomaly_flag=False, risk_level="LOW"):
         """Compute SHAP values for a single sample."""
         try:
             raw_shap = self.shap_explainer.shap_values(x)
@@ -222,7 +215,7 @@ class RiskPredictor:
             shap_vals = np.zeros(len(self.features))
 
         # Confidence Calculation
-        confidence = 1.0 - np.var([lgbm_prob, gru_prob, ensemble_prob])
+        confidence = 1.0 - np.var([lgbm_prob, lstm_prob, ensemble_prob])
         confidence = round(np.clip(confidence, 0.4, 0.99), 2)
 
         feature_contribs = []
@@ -250,7 +243,7 @@ class RiskPredictor:
             feature_values=fv,
             ensemble_prob=ensemble_prob,
             lgbm_prob=lgbm_prob,
-            gru_prob=gru_prob,
+            gru_prob=lstm_prob,  # keep key name for downstream prompts/templates
             anomaly_flag=anomaly_flag,
             risk_level=risk_level,
         )
@@ -276,7 +269,8 @@ class RiskPredictor:
         if self.weekly_df.empty:
             return {"error": "No behavioral data loaded"}
 
-        cust_data = self.weekly_df[self.weekly_df["customer_id"] == customer_id]
+        id_col = _pick_id_col(self.weekly_df)
+        cust_data = self.weekly_df[self.weekly_df[id_col].astype(str) == str(customer_id)]
         if len(cust_data) == 0:
             return {"error": f"Customer {customer_id} not found"}
 
@@ -324,7 +318,7 @@ class RiskPredictor:
 
         # Add customer profile
         cust_profile = self.customers_df[
-            self.customers_df["customer_id"] == customer_id]
+            self.customers_df[_pick_id_col(self.customers_df)].astype(str) == str(customer_id)]
         profile_dict = cust_profile.iloc[0].to_dict() if len(cust_profile) > 0 else {}
 
         return {

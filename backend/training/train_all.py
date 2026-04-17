@@ -1,6 +1,9 @@
 """
 Master Training Script
-Runs all 4 training scripts in sequence.
+Runs the 3-model training pipeline in sequence:
+  - LightGBM (behavioral risk agent)
+  - XGBoost (financial strength)
+  - LSTM (time-based trends)
 """
 
 import subprocess
@@ -33,10 +36,9 @@ def main():
     print("=" * 70)
 
     scripts = [
-        (os.path.join(ROOT, "training", "train_lightgbm.py"), "LightGBM Training"),
-        (os.path.join(ROOT, "training", "train_gru.py"), "GRU Training"),
-        (os.path.join(ROOT, "training", "train_ensemble.py"), "Ensemble Meta-Learner Training"),
-        (os.path.join(ROOT, "training", "train_isolation_forest.py"), "Isolation Forest Training"),
+        (os.path.join(ROOT, "training", "train_lightgbm.py"), "LightGBM Training (Behavioral)"),
+        (os.path.join(ROOT, "training", "train_xgboost.py"), "XGBoost Training (Financial Strength)"),
+        (os.path.join(ROOT, "training", "train_lstm.py"), "LSTM Training (Time Trends)"),
     ]
 
     results = []
@@ -53,9 +55,12 @@ def main():
 
     # Check model artifacts
     models_dir = os.path.join(ROOT, "models")
-    expected = ["lgbm_model.pkl", "gru_model.pt", "gru_scaler.pkl",
-                "ensemble_meta.pkl", "isolation_forest.pkl",
-                "lgbm_oof_preds.npy", "gru_oof_preds.npy"]
+    expected = [
+        "lgbm_model.pkl",
+        "xgb_model.pkl",
+        "lstm_model.pt",
+        "lstm_scaler.pkl",
+    ]
     print(f"\n  Model artifacts in {models_dir}:")
     for f in expected:
         path = os.path.join(models_dir, f)

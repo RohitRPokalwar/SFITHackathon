@@ -1,6 +1,7 @@
 """
 LightGBM Training Script
-5-fold stratified CV with temporal split, OOF predictions, SHAP, MLflow logging.
+Behavioral Risk Agent (per requirement: use LightGBM).
+Uses: weekly_behavior + transaction aggregates from transactions.csv
 """
 
 import random
@@ -36,10 +37,84 @@ def load_thresholds():
     with open(os.path.join(ROOT, "config", "thresholds.yaml"), "r") as f:
         return yaml.safe_load(f)
 
+def _pick_id_col(df: pd.DataFrame) -> str:
+    return "user_id" if "user_id" in df.columns else "customer_id"
+
+
+def _load_weekly_and_tx_features():
+    weekly = pd.read_csv(os.path.join(ROOT, "data", "weekly_behavior.csv"))
+    id_col = _pick_id_col(weekly)
+    weekly[id_col] = weekly[id_col].astype(str)
+    weekly["week_number"] = pd.to_numeric(weekly["week_number"], errors="coerce").fillna(0).astype(int)
+
+    # Transactions aggregates computed in chunks (transactions.csv can be very large)
+    tx_path = os.path.join(ROOT, "data", "transactions.csv")
+    base = pd.Timestamp(f"{int(weekly['year'].mode().iloc[0])}-01-01")
+    agg_chunks = []
+
+    usecols = ["user_id", "customer_id", "date", "amount", "type", "txn_type", "category"]
+    # Keep only existing columns to avoid pandas warning
+    preview = pd.read_csv(tx_path, nrows=5)
+    existing = [c for c in usecols if c in preview.columns]
+
+    for chunk in pd.read_csv(tx_path, chunksize=200000, usecols=existing):
+        tx_id_col = _pick_id_col(chunk)
+        chunk[tx_id_col] = chunk[tx_id_col].astype(str)
+        chunk["date"] = pd.to_datetime(chunk["date"], errors="coerce")
+        chunk = chunk.dropna(subset=["date"])
+        if len(chunk) == 0:
+            continue
+
+        chunk["week_number"] = (((chunk["date"] - base).dt.days // 7) + 1).clip(1, 52).astype(int)
+        chunk["amount"] = pd.to_numeric(chunk.get("amount", 0), errors="coerce").fillna(0.0)
+
+        tx_type = chunk["type"] if "type" in chunk.columns else chunk.get("txn_type", "")
+        kind = tx_type.astype(str).str.upper()
+        cat = chunk.get("category", "").astype(str).str.upper()
+
+        chunk["is_debit"] = (kind == "DEBIT").astype(int)
+        chunk["is_credit"] = (kind == "CREDIT").astype(int)
+        chunk["is_failed"] = (kind == "FAILED").astype(int)
+        chunk["is_upi_lending"] = cat.str.contains("UPI_LENDING_APP", na=False).astype(int)
+
+        chunk["amount_debit"] = chunk["amount"] * chunk["is_debit"]
+        chunk["amount_credit"] = chunk["amount"] * chunk["is_credit"]
+        chunk["amount_upi_lending"] = chunk["amount"] * chunk["is_upi_lending"]
+
+        gb = chunk.groupby([tx_id_col, "week_number"], as_index=False).agg(
+            tx_debit_amount_7d=("amount_debit", "sum"),
+            tx_credit_amount_7d=("amount_credit", "sum"),
+            tx_debit_count_7d=("is_debit", "sum"),
+            tx_failed_count_7d=("is_failed", "sum"),
+            tx_upi_lending_amount_7d=("amount_upi_lending", "sum"),
+        )
+        gb = gb.rename(columns={tx_id_col: id_col})
+        agg_chunks.append(gb)
+
+    if agg_chunks:
+        tx_agg = pd.concat(agg_chunks, ignore_index=True)
+        tx_agg = tx_agg.groupby([id_col, "week_number"], as_index=False).agg(
+            tx_debit_amount_7d=("tx_debit_amount_7d", "sum"),
+            tx_credit_amount_7d=("tx_credit_amount_7d", "sum"),
+            tx_debit_count_7d=("tx_debit_count_7d", "sum"),
+            tx_failed_count_7d=("tx_failed_count_7d", "sum"),
+            tx_upi_lending_amount_7d=("tx_upi_lending_amount_7d", "sum"),
+        )
+    else:
+        tx_agg = pd.DataFrame(columns=[id_col, "week_number",
+                                       "tx_debit_amount_7d", "tx_credit_amount_7d",
+                                       "tx_debit_count_7d", "tx_failed_count_7d",
+                                       "tx_upi_lending_amount_7d"])
+
+    df = weekly.merge(tx_agg, on=[id_col, "week_number"], how="left")
+    for c in ["tx_debit_amount_7d", "tx_credit_amount_7d", "tx_debit_count_7d", "tx_failed_count_7d", "tx_upi_lending_amount_7d"]:
+        df[c] = pd.to_numeric(df[c], errors="coerce").fillna(0.0)
+    return df
+
 
 def train_lightgbm():
     print("=" * 70)
-    print("  LightGBM Training — Pre-Delinquency Risk Model")
+    print("  LightGBM Training — Behavioral Risk Agent")
     print("=" * 70)
 
     config = load_config()
@@ -50,12 +125,7 @@ def train_lightgbm():
     CLASSIFICATION_THRESHOLD = thresholds["classification_threshold"]
 
     # ── Load Data ──
-    df = pd.read_csv(os.path.join(ROOT, "data", "weekly_behavioral_features.csv"))
-    
-    # Explicit Segment Mapping (Bank-Grade Consistency)
-    SEGMENT_MAP = {"salaried": 0, "self-employed": 1, "farmer": 2, "freelancer": 3, "student": 4, "other": 5}
-    if "customer_segment" in df.columns:
-        df["customer_segment"] = df["customer_segment"].map(SEGMENT_MAP).fillna(5).astype(int)
+    df = _load_weekly_and_tx_features()
     
     print(f"  Loaded {len(df)} rows, {df[TARGET].mean():.1%} positive rate")
 
@@ -183,10 +253,6 @@ def train_lightgbm():
     oof_path = os.path.join(ROOT, "models", "lgbm_oof_preds.npy")
     np.save(oof_path, oof_preds)
     print(f"  Saved OOF predictions: {oof_path}")
-
-    # ── Save train indices for ensemble alignment ──
-    train_indices_path = os.path.join(ROOT, "models", "lgbm_train_indices.npy")
-    np.save(train_indices_path, train_df.index.values)
 
     print(f"\n  [OK] LightGBM training complete!")
     return final_model, test_auc
