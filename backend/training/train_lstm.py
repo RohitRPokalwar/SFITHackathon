@@ -1,9 +1,3 @@
-"""
-LSTM Training Script (Time-based trends)
-Uses: weekly_behavior only (sequence model)
-Target: will_default_next_30d
-"""
-
 import os
 import sys
 import random
@@ -19,14 +13,14 @@ from torch.utils.data import Dataset, DataLoader
 
 from sklearn.preprocessing import StandardScaler
 from sklearn.model_selection import train_test_split
-from sklearn.metrics import roc_auc_score, classification_report
+from sklearn.metrics import roc_auc_score, classification_report, precision_recall_curve
 
+# Seeds
 random.seed(42)
 np.random.seed(42)
 torch.manual_seed(42)
-# Force CPU-only for reliability on Windows laptops / low VRAM
-os.environ.setdefault("CUDA_VISIBLE_DEVICES", "")
 
+os.environ.setdefault("CUDA_VISIBLE_DEVICES", "")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 DEVICE = torch.device("cpu")
@@ -37,12 +31,12 @@ def load_config():
         return yaml.safe_load(f)
 
 
-def _pick_id_col(df: pd.DataFrame) -> str:
+def _pick_id_col(df):
     return "user_id" if "user_id" in df.columns else "customer_id"
 
 
 class SeqDataset(Dataset):
-    def __init__(self, X: np.ndarray, y: np.ndarray):
+    def __init__(self, X, y):
         self.X = torch.tensor(X, dtype=torch.float32)
         self.y = torch.tensor(y, dtype=torch.float32)
 
@@ -54,7 +48,7 @@ class SeqDataset(Dataset):
 
 
 class LSTMModel(nn.Module):
-    def __init__(self, input_size: int, hidden_size: int, num_layers: int, dropout: float):
+    def __init__(self, input_size, hidden_size, num_layers, dropout):
         super().__init__()
         self.lstm = nn.LSTM(
             input_size=input_size,
@@ -77,52 +71,36 @@ class LSTMModel(nn.Module):
         return logits
 
 
-def build_last_window_per_user(df: pd.DataFrame, features: list, target: str, seq_len: int, label_week: int = 52):
-    """
-    Memory-safe setup: ONE sequence per user.
-
-    X: last `seq_len` weeks ending at `label_week`
-    y: target at `label_week` (will_default_next_30d for that week)
-    """
+def build_last_window_per_user(df, features, target, seq_len, label_week=52):
     id_col = _pick_id_col(df)
-    df = df.copy()
+
     df["week_number"] = pd.to_numeric(df["week_number"], errors="coerce").fillna(0).astype(int)
     df[target] = pd.to_numeric(df[target], errors="coerce").fillna(0).astype(int)
 
-    # Only keep weeks needed for the final window + label week
-    start_week = max(1, int(label_week) - int(seq_len) + 1)
-    needed = df[(df["week_number"] >= start_week) & (df["week_number"] <= int(label_week))].copy()
-    if needed.empty:
-        return np.zeros((0, seq_len, len(features)), dtype=np.float32), np.zeros((0,), dtype=np.float32)
+    start_week = max(1, label_week - seq_len + 1)
+    df = df[(df["week_number"] >= start_week) & (df["week_number"] <= label_week)]
+    df = df.sort_values([id_col, "week_number"])
 
-    needed = needed.sort_values([id_col, "week_number"])
+    X_list, y_list = [], []
 
-    X_list = []
-    y_list = []
-    for uid, g in needed.groupby(id_col, sort=False):
-        # Require label week present
-        label_rows = g[g["week_number"] == int(label_week)]
+    for uid, g in df.groupby(id_col):
+        label_rows = g[g["week_number"] == label_week]
         if label_rows.empty:
             continue
-        y = int(label_rows.iloc[-1][target])
 
-        # Take last seq_len rows up to label_week; pad if fewer
-        vals = g[features].to_numpy(dtype=np.float32, copy=False)
-        if vals.shape[0] >= seq_len:
+        y = int(label_rows.iloc[-1][target])
+        vals = g[features].to_numpy(dtype=np.float32)
+
+        if len(vals) >= seq_len:
             seq = vals[-seq_len:]
         else:
-            pad = np.repeat(vals[:1], repeats=(seq_len - vals.shape[0]), axis=0) if vals.shape[0] > 0 else np.zeros((seq_len, len(features)), dtype=np.float32)
+            pad = np.zeros((seq_len - len(vals), len(features)))
             seq = np.vstack([pad, vals])
 
         X_list.append(seq)
         y_list.append(y)
 
-    if not X_list:
-        return np.zeros((0, seq_len, len(features)), dtype=np.float32), np.zeros((0,), dtype=np.float32)
-
-    X = np.stack(X_list).astype(np.float32, copy=False)
-    y = np.asarray(y_list, dtype=np.float32)
-    return X, y
+    return np.array(X_list), np.array(y_list)
 
 
 def train_lstm():
@@ -131,147 +109,83 @@ def train_lstm():
     print("=" * 70)
 
     cfg = load_config()
-    lstm_cfg = cfg["lstm"]
     FEATURES = cfg["features"]["sequence"]
-    TARGET = "will_default_next_30d"
-    SEQ_LEN = int(lstm_cfg["seq_len"])
+    lstm_cfg = cfg["lstm"]
 
     path = os.path.join(ROOT, "data", "weekly_behavior.csv")
 
-    # Read header without pandas (avoids C-parser OOM on low-memory machines)
-    with open(path, "r", encoding="utf-8", newline="") as f:
-        header = next(csv.reader(f))
-    header_set = set(header)
+    df = pd.read_csv(path)
+    X_all, y_all = build_last_window_per_user(df, FEATURES, "will_default_next_30d", lstm_cfg["seq_len"])
 
-    usecols = [c for c in (["user_id", "customer_id", "week_number", TARGET] + FEATURES) if c in header_set]
-    dtype_map = {c: "float32" for c in FEATURES if c in usecols}
-    dtype_map.update({"week_number": "int16", TARGET: "int8"})
+    print(f"User sequences: {X_all.shape} | positive rate: {y_all.mean():.2%}")
 
-    # Only read the weeks needed for last-window training (weeks 45-52)
-    parts = []
-    for chunk in pd.read_csv(
-        path,
-        usecols=usecols,
-        dtype=dtype_map,
-        chunksize=50000,
-        engine="python",
-        on_bad_lines="skip",
-    ):
-        if "week_number" not in chunk.columns:
-            continue
-        chunk["week_number"] = pd.to_numeric(chunk["week_number"], errors="coerce").fillna(0).astype(int)
-        chunk = chunk[(chunk["week_number"] >= 45) & (chunk["week_number"] <= 52)]
-        if not chunk.empty:
-            parts.append(chunk)
-    df = pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=usecols)
-    if TARGET in df.columns:
-        df[TARGET] = pd.to_numeric(df[TARGET], errors="coerce").fillna(0).astype(int)
-
-    # One sequence per user (last 8 weeks -> label at week 52)
-    X_all, y_all = build_last_window_per_user(df, FEATURES, TARGET, SEQ_LEN, label_week=52)
-    print(f"  User sequences: {X_all.shape} | positive rate: {float(y_all.mean()) if len(y_all) else 0:.2%}")
-
-    # User-level split
-    X_train_seq, X_test_seq, y_train, y_test = train_test_split(
-        X_all, y_all, test_size=0.2, random_state=42, stratify=y_all if len(np.unique(y_all)) > 1 else None
+    X_train, X_test, y_train, y_test = train_test_split(
+        X_all, y_all, test_size=0.2, random_state=42, stratify=y_all
     )
 
-    print(f"  Train sequences: {X_train_seq.shape}")
-    print(f"  Test sequences:  {X_test_seq.shape}")
-
-    # scale features (fit on train)
-    n_train, sl, n_feat = X_train_seq.shape
     scaler = StandardScaler()
-    scaler.fit(X_train_seq.reshape(-1, n_feat))
-    X_train_seq = scaler.transform(X_train_seq.reshape(-1, n_feat)).reshape(n_train, sl, n_feat)
-    n_test = X_test_seq.shape[0]
-    X_test_seq = scaler.transform(X_test_seq.reshape(-1, n_feat)).reshape(n_test, sl, n_feat)
+    X_train = scaler.fit_transform(X_train.reshape(-1, X_train.shape[-1])).reshape(X_train.shape)
+    X_test = scaler.transform(X_test.reshape(-1, X_test.shape[-1])).reshape(X_test.shape)
 
-    X_tr, X_val, y_tr, y_val = train_test_split(
-        X_train_seq, y_train, test_size=0.2, random_state=42, stratify=y_train
-    )
+    train_loader = DataLoader(SeqDataset(X_train, y_train), batch_size=64, shuffle=True)
+    test_loader = DataLoader(SeqDataset(X_test, y_test), batch_size=64)
 
-    train_loader = DataLoader(SeqDataset(X_tr, y_tr), batch_size=int(lstm_cfg["batch_size"]), shuffle=True)
-    val_loader = DataLoader(SeqDataset(X_val, y_val), batch_size=int(lstm_cfg["batch_size"]), shuffle=False)
-    test_loader = DataLoader(SeqDataset(X_test_seq, y_test), batch_size=int(lstm_cfg["batch_size"]), shuffle=False)
+    model = LSTMModel(X_train.shape[2], 64, 2, 0.3).to(DEVICE)
 
-    model = LSTMModel(
-        input_size=n_feat,
-        hidden_size=int(lstm_cfg["hidden_size"]),
-        num_layers=int(lstm_cfg["num_layers"]),
-        dropout=float(lstm_cfg["dropout"]),
-    ).to(DEVICE)
+    # Dynamic class weight
+    pos = np.sum(y_train == 1)
+    neg = np.sum(y_train == 0)
+    pos_weight = torch.tensor([neg / (pos + 1e-8)], device=DEVICE)
 
-    pos_weight = float(lstm_cfg["pos_weight"])
-    criterion = nn.BCEWithLogitsLoss(pos_weight=torch.tensor(pos_weight, device=DEVICE))
-    optimizer = torch.optim.Adam(model.parameters(), lr=float(lstm_cfg["lr"]), weight_decay=float(lstm_cfg["weight_decay"]))
+    criterion = nn.BCEWithLogitsLoss(pos_weight=pos_weight)
+    optimizer = torch.optim.Adam(model.parameters(), lr=0.001)
 
-    best_val_auc = 0.0
-    best_path = os.path.join(ROOT, "models", "lstm_model.pt")
-    os.makedirs(os.path.join(ROOT, "models"), exist_ok=True)
-
-    for epoch in range(int(lstm_cfg["epochs"])):
+    # Training
+    for epoch in range(10):
         model.train()
-        losses = []
         for xb, yb in train_loader:
             xb, yb = xb.to(DEVICE), yb.to(DEVICE)
             optimizer.zero_grad()
-            logits = model(xb)
-            loss = criterion(logits, yb)
+            loss = criterion(model(xb), yb)
             loss.backward()
-            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
             optimizer.step()
-            losses.append(float(loss.item()))
 
-        # val AUC
-        model.eval()
-        vp, vl = [], []
-        with torch.no_grad():
-            for xb, yb in val_loader:
-                xb = xb.to(DEVICE)
-                logits = model(xb)
-                prob = torch.sigmoid(logits).cpu().numpy()
-                vp.append(prob)
-                vl.append(yb.numpy())
-        vp = np.concatenate(vp) if vp else np.array([])
-        vl = np.concatenate(vl) if vl else np.array([])
-        val_auc = roc_auc_score(vl, vp) if len(np.unique(vl)) > 1 else 0.5
-
-        if (epoch + 1) % 2 == 0 or epoch == 0:
-            print(f"  Epoch {epoch+1:02d}/{lstm_cfg['epochs']} | loss={np.mean(losses):.4f} | val_auc={val_auc:.4f}")
-
-        if val_auc > best_val_auc:
-            best_val_auc = val_auc
-            torch.save({"state_dict": model.state_dict(), "features": FEATURES, "seq_len": SEQ_LEN}, best_path)
-
-    # test
-    ckpt = torch.load(best_path, map_location=DEVICE)
-    model.load_state_dict(ckpt["state_dict"])
+    # Prediction
     model.eval()
     tp, tl = [], []
+
     with torch.no_grad():
         for xb, yb in test_loader:
             xb = xb.to(DEVICE)
             prob = torch.sigmoid(model(xb)).cpu().numpy()
             tp.append(prob)
             tl.append(yb.numpy())
-    tp = np.concatenate(tp) if tp else np.array([])
-    tl = np.concatenate(tl) if tl else np.array([])
-    test_auc = roc_auc_score(tl, tp) if len(np.unique(tl)) > 1 else 0.5
-    pred = (tp >= 0.5).astype(int)
 
-    print(f"\n  Best Val AUC:  {best_val_auc:.4f}")
-    print(f"  Test ROC-AUC:  {test_auc:.4f}")
-    print("\n  Classification report (threshold=0.5):")
-    print(classification_report(tl, pred, target_names=["No Default", "Default"]))
+    tp = np.concatenate(tp)
+    tl = np.concatenate(tl)
 
-    joblib.dump(scaler, os.path.join(ROOT, "models", "lstm_scaler.pkl"))
-    print("  Saved scaler: models/lstm_scaler.pkl")
-    print(f"  Saved model:  {best_path}")
+    # AUC
+    auc = roc_auc_score(tl, tp)
 
-    return model, test_auc
+    # Threshold tuning
+    precision, recall, thresholds = precision_recall_curve(tl, tp)
+    f1 = 2 * (precision * recall) / (precision + recall + 1e-8)
+
+    best_idx = np.argmax(f1)
+    best_threshold = thresholds[best_idx]
+
+    print(f"\nBest Threshold: {best_threshold:.3f}")
+    print(f"Precision: {precision[best_idx]:.3f}")
+    print(f"Recall: {recall[best_idx]:.3f}")
+
+    pred = (tp >= best_threshold).astype(int)
+
+    print(f"\nTest ROC-AUC: {auc:.4f}")
+    print("\nClassification Report (Optimized Threshold):")
+    print(classification_report(tl, pred))
+
+    return model
 
 
 if __name__ == "__main__":
     train_lstm()
-

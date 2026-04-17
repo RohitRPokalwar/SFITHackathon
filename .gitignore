@@ -24,7 +24,6 @@ pip-delete-this-directory.txt
 *.csv
 *.pt
 *.bin
-*.pkl
 *.h5
 *.onnx
 *.npy
