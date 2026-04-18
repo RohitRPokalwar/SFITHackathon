@@ -38,6 +38,8 @@ class CustomerRiskSummary(BaseModel):
     name: str = ""
     city: str = ""
     product_type: str = ""
+    # Full record from scored_customers.json when present (model probs, SHAP, narrative, etc.)
+    risk_payload: Optional[Dict[str, Any]] = None
 
 
 class CustomerDetailResponse(BaseModel):
@@ -118,16 +120,16 @@ class OverviewMetrics(BaseModel):
     at_risk_count: int
     high_risk_count: int
     interventions_sent_today: int
-    recovery_rate: float
+    recovery_rate: Optional[float] = 0.0
     default_rate: float
     total_portfolio: float = 16.5
     high_risk_volume: float = 8.2
-    avoided_loss_cr: float = 0.0
+    avoided_loss_cr: Optional[float] = 0.0
     avg_ttd_days: int = 14
     portfolio_delta: str = "↑ ₹0.0 Cr this quarter"
     at_risk_delta: str = "↓ 0% last month"
     intervention_delta: str = "↑ 0% vs week 51"
-    recovery_delta: str = "↑ 0.0pp this mo"
+    recovery_delta: Optional[str] = "↑ 0.0pp this mo"
     accuracy_stat: float = 88.0
     donut_data: List[Dict[str, Any]] = []
     risk_velocity: List[Dict[str, Any]] = []

@@ -49,9 +49,17 @@ function NeuralBackground() {
     let animationFrameId;
 
     const render = () => {
-      ctx.clearRect(0, 0, width, height);
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.9)'; // Bright white center
-      ctx.lineWidth = 1.5;
+      // Premium Banking/Fintech Background (Deep Navy/Slate Gradient)
+      const gradient = ctx.createLinearGradient(0, 0, width, height);
+      gradient.addColorStop(0, '#0f172a');   // elegant dark navy
+      gradient.addColorStop(0.5, '#1e293b'); // soft blue-grey slate
+      gradient.addColorStop(1, '#020617');   // deep midnight blue
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, width, height);
+
+      // Node styling (Soft silver/slate for a calmer, premium look)
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.7)';
+      ctx.lineWidth = 1.0;
 
       for (let i = 0; i < nodes.length; i++) {
         let node = nodes[i];
@@ -63,7 +71,7 @@ function NeuralBackground() {
         if (node.x < 0 || node.x > width) node.vx *= -1;
         if (node.y < 0 || node.y > height) node.vy *= -1;
 
-        // Core Hover Effect: Repulsion and connecting lines to cursor
+        // Restored Core Hover Effect: Repulsion and connecting lines to cursor
         if (mouse.x !== null && mouse.y !== null) {
           let dx = mouse.x - node.x;
           let dy = mouse.y - node.y;
@@ -78,9 +86,9 @@ function NeuralBackground() {
             node.x -= forceDirectionX * force * 5;
             node.y -= forceDirectionY * force * 5;
             
-            // Draw interactive ray to cursor (bright white)
+            // Draw interactive ray to cursor (Premium Cyan)
             ctx.beginPath();
-            ctx.strokeStyle = `rgba(255, 255, 255, ${force * 0.8})`;
+            ctx.strokeStyle = `rgba(0, 212, 255, ${force * 0.7})`;
             ctx.moveTo(node.x, node.y);
             ctx.lineTo(mouse.x, mouse.y);
             ctx.stroke();
@@ -88,7 +96,8 @@ function NeuralBackground() {
         }
 
         ctx.beginPath();
-        ctx.arc(node.x, node.y, 2, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(148, 163, 184, 0.7)';
+        ctx.arc(node.x, node.y, 2.5, 0, Math.PI * 2);
         ctx.fill();
 
         // Connect with neighbors
@@ -101,7 +110,7 @@ function NeuralBackground() {
           if (dist < 150) {
             ctx.beginPath();
             let opacity = 1 - (dist / 150);
-            ctx.strokeStyle = `rgba(255, 255, 255, ${opacity * 0.5})`;
+            ctx.strokeStyle = `rgba(148, 163, 184, ${opacity * 0.25})`;
             ctx.moveTo(node.x, node.y);
             ctx.lineTo(other.x, other.y);
             ctx.stroke();
@@ -198,7 +207,6 @@ export default function LandingHero({ onEnterDashboard }) {
   return (
     <>
       {/* Canvas layers — fixed behind everything */}
-      <TubesBackground />
       <NeuralBackground />
 
       {/* Hero content */}
@@ -216,23 +224,21 @@ export default function LandingHero({ onEnterDashboard }) {
           pointerEvents: 'none',
         }}
       >
-        {/* Large Praeventix Background Logo Watermark / Title */}
-        <div className="watermark-logo">
-          Praeven<span className="cyan-text">tix</span>
-        </div>
-
-        {/* Visible prominent logo */}
-        <div style={{
-          display: 'flex', 
-          alignItems: 'center', 
-          gap: 12, 
-          pointerEvents: 'auto',
-          marginBottom: 20
-        }}>
-          <div style={{ width: 12, height: 12, borderRadius: '50%', background: '#00d4ff', boxShadow: '0 0 20px #00d4ff' }}></div>
-          <span style={{ fontFamily: "'Syne', sans-serif", fontWeight: 800, fontSize: 36, color: '#fff' }}>
-            Praeven<span style={{ color: '#00d4ff', textShadow: '0 0 28px rgba(0,212,255,0.5)' }}>tix</span>
-          </span>
+        {/* Hero prominent top logo */}
+        <div 
+          style={{
+             fontFamily: "'Syne', sans-serif",
+             fontWeight: 900,
+             fontSize: 'clamp(32px, 5vw, 56px)', // Decreased size to fit nicely over the box
+             color: '#ffffff', // Pure white for crisp contrast against navy
+             textShadow: '0 0 40px rgba(0, 212, 255, 0.3)',
+             zIndex: 10,
+             marginBottom: '1rem',
+             letterSpacing: '-1.5px',
+             pointerEvents: 'auto'
+          }}
+        >
+          Praeven<span style={{ color: '#00d4ff', textShadow: '0 0 30px rgba(0,212,255,0.6)' }}>tix</span>
         </div>
         {/* Card wrapper — re-enable pointer events for interactivity */}
         <div style={{ pointerEvents: 'auto', width: '100%', maxWidth: 800 }}>

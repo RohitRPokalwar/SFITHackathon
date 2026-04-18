@@ -5,8 +5,7 @@ import { login, getAtRiskCustomers } from './api/client';
 const Overview = lazy(() => import('./components/Overview'));
 const LiveFlagging = lazy(() => import('./components/LiveFlagging'));
 const RulesShap = lazy(() => import('./components/RulesShap'));
-
-const ModelPredict = lazy(() => import('./components/ModelPredict'));
+const InterventionsDashboard = lazy(() => import('./components/InterventionsDashboard'));
 
 export default function App() {
   const [activeTab, setActiveTab] = useState('landing');
@@ -18,17 +17,20 @@ export default function App() {
 
   const [liveCount, setLiveCount] = useState('...');
   const [liveCustomers, setLiveCustomers] = useState([]);
-  const [isLightMode, setIsLightMode] = useState(false);
+  const [isLightMode, setIsLightMode] = useState(() => {
+    return localStorage.getItem('praeventix_theme') === 'light';
+  });
 
   useEffect(() => {
     document.body.classList.toggle('light-mode', isLightMode);
+    localStorage.setItem('praeventix_theme', isLightMode ? 'light' : 'dark');
   }, [isLightMode]);
 
   useEffect(() => {
     if (activeTab === 'landing') return;
 
     const refreshLiveFeed = () => {
-      getAtRiskCustomers(null, 0.40, 200)
+      getAtRiskCustomers(null, 0.40, 500)
         .then(data => {
           const rows = Array.isArray(data) ? data : [];
           setLiveCustomers(rows);
@@ -78,9 +80,9 @@ export default function App() {
 
   const tabs = [
     { id: 'overview', label: 'Overview' },
-    { id: 'predict', label: 'AI Predict' },
     { id: 'live', label: 'Live Flagging', liveDot: true, badge: liveCount, badgeColor: 'rgba(255,71,87,0.15)', badgeText: '#ff4757' },
-    { id: 'rules', label: 'Rules & SHAP' },
+    { id: 'rules', label: 'Customer Search' },
+    { id: 'interventions', label: 'Interventions' },
   ];
 
   // Landing page = no navbar
@@ -155,9 +157,9 @@ export default function App() {
       <div className="page-content" key={fadeKey}>
         <Suspense fallback={<div style={{ padding: '32px 0', color: '#9999bb', fontFamily: 'DM Mono, monospace' }}>Loading module...</div>}>
           {activeTab === 'overview' && <Overview clock={clock} />}
-          {activeTab === 'predict' && <ModelPredict seedCustomer={liveCustomers[0] || null} />}
           {activeTab === 'live' && <LiveFlagging />}
           {activeTab === 'rules' && <RulesShap defaultCustomerId={liveCustomers[0]?.customer_id || ''} />}
+          {activeTab === 'interventions' && <InterventionsDashboard />}
 
         </Suspense>
       </div>

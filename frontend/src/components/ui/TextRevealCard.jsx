@@ -89,6 +89,7 @@ export function TextRevealCard({
             inset: 0,
             display: 'flex',
             alignItems: 'center',
+            justifyContent: 'center',
             fontFamily: "'Syne', sans-serif",
             fontWeight: 800,
             fontSize: 'clamp(18px, 2vw, 24px)',
@@ -110,6 +111,7 @@ export function TextRevealCard({
             inset: 0,
             display: 'flex',
             alignItems: 'center',
+            justifyContent: 'center',
             fontFamily: "'Syne', sans-serif",
             fontWeight: 900,
             fontSize: 'clamp(18px, 2vw, 28px)',
@@ -184,6 +186,7 @@ export function TextRevealCardTitle({ children, style = {} }) {
       fontSize: 18,
       color: '#ffffff',
       margin: '0 0 8px',
+      textAlign: 'center',
       letterSpacing: '-0.3px',
       ...style,
     }}>
@@ -199,7 +202,8 @@ export function TextRevealCardDescription({ children, style = {} }) {
       fontSize: 14,
       color: '#9ca3af',
       lineHeight: 1.7,
-      margin: 0,
+      margin: '0 auto',
+      textAlign: 'center',
       maxWidth: 480,
       ...style,
     }}>

@@ -8,6 +8,7 @@ build/
 .env
 .env.local
 .env.*
+!.env.example
 
 # Python and Backend
 __pycache__/

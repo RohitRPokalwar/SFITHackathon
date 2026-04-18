@@ -97,18 +97,19 @@ class RiskPredictor:
         except Exception:
             self.xgb = None
 
-        # LSTM artifacts
-        self.lstm_scaler = joblib.load(os.path.join(models_dir, "lstm_scaler.pkl"))
-        ckpt = torch.load(os.path.join(models_dir, "lstm_model.pt"), map_location=self.device)
-        lstm_cfg = self.config.get("lstm", {})
+        # LSTM artifacts — load from bundle format (lstm_model.pkl)
+        lstm_bundle = joblib.load(os.path.join(models_dir, "lstm_model.pkl"))
+        self.lstm_scaler = lstm_bundle["scaler"]
+        lstm_bundle_cfg = lstm_bundle["model_config"]
         self.lstm = LSTMModel(
-            input_size=len(self.seq_features),
-            hidden_size=int(lstm_cfg.get("hidden_size", 64)),
-            num_layers=int(lstm_cfg.get("num_layers", 1)),
-            dropout=float(lstm_cfg.get("dropout", 0.25)),
+            input_size=lstm_bundle_cfg["input_size"],
+            hidden_size=lstm_bundle_cfg["hidden_size"],
+            num_layers=lstm_bundle_cfg["num_layers"],
+            dropout=lstm_bundle_cfg["dropout"],
         ).to(self.device)
-        self.lstm.load_state_dict(ckpt["state_dict"])
+        self.lstm.load_state_dict(lstm_bundle["model_state_dict"])
         self.lstm.eval()
+        self._lstm_meta = lstm_bundle  # keep metadata for AUC etc.
 
         # SHAP explainer (lazy-loaded)
         self._shap_explainer = None
@@ -154,10 +155,11 @@ class RiskPredictor:
         lgbm_prob = float(self.lgbm.predict(x)[0])
 
         # ── LSTM (simulate sequence by repeating the feature vector mapped to seq_features) ──
-        seq_len = int(self.config.get("lstm", {}).get("seq_len", 8))
-        seq_vec = np.array([[feature_values.get(f, 0.0) for f in self.seq_features]], dtype=np.float32)
+        seq_len = int(self._lstm_meta.get("seq_len", 8))
+        lstm_feats = self._lstm_meta.get("features", self.seq_features)
+        seq_vec = np.array([[feature_values.get(f, 0.0) for f in lstm_feats]], dtype=np.float32)
         seq = np.tile(seq_vec, (seq_len, 1))  # (seq_len, n_features)
-        seq_scaled = self.lstm_scaler.transform(seq).reshape(1, seq_len, len(self.seq_features))
+        seq_scaled = self.lstm_scaler.transform(seq).reshape(1, seq_len, len(lstm_feats))
         with torch.no_grad():
             logits = self.lstm(torch.tensor(seq_scaled, dtype=torch.float32, device=self.device))
             lstm_prob = float(torch.sigmoid(logits).cpu().numpy().flatten()[0])

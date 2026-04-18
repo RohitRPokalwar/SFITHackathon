@@ -145,256 +145,7 @@ function RiskGauge({ score, size = 200 }) {
   );
 }
 
-// ── Financial Stress Timeline ──
-function StressTimeline({ timelineEvents, currentRiskScore }) {
-  const [visible, setVisible] = useState(false);
-  const [selectedInsight, setSelectedInsight] = useState(null);
-  const [timelinePanelOpen, setTimelinePanelOpen] = useState(false);
-  const ref = useRef(null);
 
-  useEffect(() => {
-    const obs = new IntersectionObserver(([e]) => { if (e.isIntersecting) setVisible(true); }, { threshold: 0.3 });
-    if (ref.current) obs.observe(ref.current);
-    return () => obs.disconnect();
-  }, []);
-
-  const fallbackEvents = [
-    { day: -28, label: 'Salary on time ✓', color: '#06ffa5' },
-    { day: -14, label: 'Salary 4 days late ⚠', color: '#f59e0b' },
-    { day: -3, label: 'Failed auto-debit', color: '#ff4757' },
-    { day: 0, label: `Risk Score ${currentRiskScore} — TODAY`, color: '#ff4757' }
-  ];
-
-  const events = timelineEvents && timelineEvents.length > 0
-    ? timelineEvents.map(e => ({
-      day: (e.day ?? -((52 - e.week) * 7)),
-      label: e.title,
-      source: e.source || 'behavioral',
-      color: e.severity === 'critical' ? '#ff4757' : e.severity === 'high' ? '#ff6b35' : e.severity === 'low' ? '#7dd3fc' : '#f59e0b'
-    }))
-    : fallbackEvents;
-
-  // Keep only last 30 days and group events by day.
-  const within30 = events.filter((e) => e.day >= -30 && e.day <= 0);
-  const groupedByDayAll = within30.reduce((acc, e) => {
-    const key = String(e.day);
-    if (!acc[key]) acc[key] = [];
-    acc[key].push(e);
-    return acc;
-  }, {});
-  const within30Highlights = within30.filter((e) => e.source !== 'transactions');
-  const groupedByDay = within30Highlights.reduce((acc, e) => {
-    const key = String(e.day);
-    if (!acc[key]) acc[key] = [];
-    acc[key].push(e);
-    return acc;
-  }, {});
-  if (!groupedByDay["0"]) groupedByDay["0"] = [];
-  groupedByDay["0"].push({ day: 0, label: `Risk Score ${currentRiskScore}`, color: currentRiskScore >= 70 ? '#ff4757' : '#f59e0b' });
-  const dayGroups = Object.keys(groupedByDay)
-    .map((d) => Number(d))
-    .sort((a, b) => a - b)
-    .map((day) => ({ day, items: groupedByDay[String(day)] }));
-
-  const parseSignalValue = (label) => {
-    const valueMatch = label.match(/\((\d+)\)/);
-    if (label.startsWith('Lender UPI Spike') && valueMatch) {
-      return { key: 'lender_upi_spike', value: Number(valueMatch[1]) };
-    }
-    if (label.startsWith('Salary Delayed') && valueMatch) {
-      return { key: 'salary_delay_days', value: Number(valueMatch[1]) };
-    }
-    if (label.startsWith('Failed Autodebit') && valueMatch) {
-      return { key: 'failed_autodebit_count', value: Number(valueMatch[1]) };
-    }
-    return null;
-  };
-
-  const previousSignalValue = {};
-  const enrichedDayGroups = dayGroups.map((group) => ({
-    ...group,
-    items: group.items.map((ev) => {
-      const parsed = parseSignalValue(ev.label);
-      if (!parsed) return ev;
-
-      const prev = previousSignalValue[parsed.key];
-      previousSignalValue[parsed.key] = parsed.value;
-      if (prev == null) return ev;
-
-      const delta = parsed.value - prev;
-      const trendText = delta > 0
-        ? `up ${delta} vs last`
-        : delta < 0
-          ? `down ${Math.abs(delta)} vs last`
-          : 'same as last';
-      const trendColor = delta > 0 ? '#ff4757' : delta < 0 ? '#06ffa5' : '#9aa0c3';
-      return { ...ev, trendText, trendColor };
-    }),
-  }));
-  const full30DayRows = Array.from({ length: 31 }, (_, idx) => {
-    const day = -30 + idx;
-    const items = groupedByDayAll[String(day)] || [];
-    return { day, items };
-  }).reverse();
-
-  const explainEvent = (ev, day) => {
-    const when = day === 0 ? 'Today' : `${Math.abs(day)} days ago`;
-    const lower = ev.label.toLowerCase();
-    let base = `${when}: ${ev.label}. `;
-
-    if (lower.startsWith('salary delayed')) {
-      base += 'Salary credit is delayed, which can reduce repayment buffer and raise stress.';
-    } else if (lower.startsWith('failed autodebit')) {
-      base += 'Auto-debit failures indicate repayment friction and possible liquidity pressure.';
-    } else if (lower.startsWith('lender upi spike')) {
-      base += 'Higher UPI transfers to lenders can indicate short-term borrowing dependency.';
-    } else if (lower.startsWith('risk score')) {
-      base += 'This is the latest model-estimated delinquency risk.';
-    } else {
-      base += 'This signal contributes to current financial stress monitoring.';
-    }
-
-    if (ev.trendText) {
-      base += ` Trend note: ${ev.trendText}.`;
-    }
-    return base;
-  };
-
-  return (
-    <div ref={ref} style={{ margin: '20px 0', overflow: 'hidden' }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-        <div className="section-label">Financial Stress Timeline — 30 Days</div>
-        <button
-          className="btn-inspect"
-          style={{ padding: '4px 10px', fontSize: 12 }}
-          onClick={() => setTimelinePanelOpen(true)}
-        >
-          Open Full 30-Day Timeline
-        </button>
-      </div>
-      <div style={{ position: 'relative', padding: '10px 0 0' }}>
-        <div style={{
-          height: 4,
-          borderRadius: 100,
-          background: 'linear-gradient(90deg, rgba(6,255,165,0.6), rgba(245,158,11,0.6), rgba(255,71,87,0.8))',
-          marginBottom: 12,
-          opacity: visible ? 1 : 0,
-          transition: 'opacity 700ms ease',
-        }} />
-        <div style={{ display: 'grid', gap: 8 }}>
-          {enrichedDayGroups.map((group, i) => {
-            const isToday = group.day === 0;
-            const topColor = group.items[0]?.color || '#5a5a7a';
-            return (
-              <div
-                key={`${group.day}-${i}`}
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: '86px 1fr',
-                  alignItems: 'start',
-                  gap: 10,
-                  padding: '8px 10px',
-                  borderRadius: 10,
-                  border: `1px solid ${isToday ? `${topColor}55` : `${topColor}30`}`,
-                  background: isToday ? `${topColor}18` : 'rgba(255,255,255,0.02)',
-                  opacity: visible ? 1 : 0,
-                  transform: visible ? 'translateY(0)' : 'translateY(6px)',
-                  transition: `all 300ms ease ${i * 50}ms`,
-                }}
-              >
-                <div style={{ fontFamily: "'DM Mono', monospace", fontSize: 11, color: topColor }}>
-                  {isToday ? 'TODAY' : `${Math.abs(group.day)}d ago`}
-                </div>
-                <div style={{ display: 'grid', gap: 4 }}>
-                  {group.items.map((ev, idx) => (
-                    <div
-                      key={`${ev.label}-${idx}`}
-                      onClick={() => setSelectedInsight(explainEvent(ev, group.day))}
-                      title="Click to view explanation"
-                      style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}
-                    >
-                      <div style={{
-                        width: 7, height: 7, borderRadius: '50%', background: ev.color,
-                        boxShadow: `0 0 8px ${ev.color}80`
-                      }} />
-                      <div style={{ fontFamily: "'DM Sans', sans-serif", fontSize: 12, color: '#cfcfe6' }}>
-                        {ev.label}
-                        {ev.trendText && (
-                          <span style={{ marginLeft: 8, fontSize: 11, color: ev.trendColor }}>
-                            ({ev.trendText})
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-        {selectedInsight && (
-          <div style={{
-            marginTop: 12,
-            border: '1px solid rgba(0,212,255,0.25)',
-            background: 'rgba(0,212,255,0.08)',
-            borderRadius: 10,
-            padding: '10px 12px',
-            fontFamily: "'DM Sans', sans-serif",
-            fontSize: 12,
-            color: '#d8ebff',
-            lineHeight: 1.45
-          }}>
-            <strong style={{ color: '#7dd3fc' }}>Explanation:</strong> {selectedInsight}
-          </div>
-        )}
-      </div>
-      {timelinePanelOpen && (
-        <div className="side-panel-overlay" onClick={() => setTimelinePanelOpen(false)}>
-          <div className="side-panel" onClick={(e) => e.stopPropagation()}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-              <h3 style={{ margin: 0 }}>30-Day Stress Timeline</h3>
-              <button className="modal-close" onClick={() => setTimelinePanelOpen(false)}>×</button>
-            </div>
-            <p className="subtitle" style={{ marginBottom: 14 }}>
-              Daily timeline view. Click any event in the main timeline for explanation.
-            </p>
-            <div style={{ display: 'grid', gap: 8 }}>
-              {full30DayRows.map((row) => {
-                const isToday = row.day === 0;
-                return (
-                  <div
-                    key={`full-${row.day}`}
-                    style={{
-                      border: '1px solid rgba(255,255,255,0.08)',
-                      borderRadius: 8,
-                      padding: '8px 10px',
-                      background: isToday ? 'rgba(0,212,255,0.10)' : 'rgba(255,255,255,0.02)'
-                    }}
-                  >
-                    <div style={{ fontFamily: "'DM Mono', monospace", fontSize: 11, color: isToday ? '#7dd3fc' : '#9aa0c3' }}>
-                      {isToday ? 'TODAY' : `${Math.abs(row.day)}d ago`}
-                    </div>
-                    {row.items.length > 0 ? (
-                      <div style={{ marginTop: 4, display: 'grid', gap: 4 }}>
-                        {row.items.map((ev, i) => (
-                          <div key={`${row.day}-${i}`} style={{ fontSize: 12, color: '#d4d8ef' }}>
-                            • {ev.label}
-                          </div>
-                        ))}
-                      </div>
-                    ) : (
-                      <div style={{ marginTop: 4, fontSize: 12, color: '#737a9f' }}>No major stress signal</div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
 
 // ── Circular Progress Ring ──
 function ProgressRing({ value, label, color, size = 100 }) {
@@ -464,303 +215,6 @@ async function generateCustomerPDF(detail, explanation, history) {
   } finally { document.body.removeChild(container); }
 }
 
-// ═══════════════════════════════════════════
-// CUSTOMER RADAR VIEW — Per-Customer Risk Radar
-// ═══════════════════════════════════════════
-function CustomerRadarView({ normalized, detail, contextData, explanation, d }) {
-  const radarRef = useRef(null);
-  const pulseRef = useRef(null);
-  const [hoveredAxis, setHoveredAxis] = useState(null);
-
-  const riskScore = normalized.ensemble_prob || normalized.risk_score || 0;
-  const signals = d?.recent_signals || explanation?.signals || [];
-  const shapDrivers = explanation?.all_drivers || explanation?.top_drivers || d?.all_shap || d?.shap_top3 || [];
-
-  // Build radar axes from SHAP attributions (real model data)
-  const radarAxes = useMemo(() => {
-    if (shapDrivers.length > 0) {
-      return shapDrivers.slice(0, 6).map(s => ({
-        axis: (s.feature || '').replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase()),
-        value: Math.min(100, Math.abs(s.contribution ?? s.abs_contribution ?? s.value ?? 0) * 200),
-        raw: s.contribution ?? s.abs_contribution ?? s.value ?? 0,
-        color: (s.contribution ?? s.value ?? 0) >= 0 ? '#ff4757' : '#06ffa5',
-      }));
-    }
-    // Fallback: build from behavioral features
-    const cu = normalized.credit_utilization || 0;
-    return [
-      { axis: 'Credit Util.', value: Math.min(100, cu * 100), raw: cu, color: cu > 0.7 ? '#ff4757' : '#06ffa5' },
-      { axis: 'Salary Risk', value: signals.some(s => s.toLowerCase().includes('salary')) ? 85 : 15, raw: 0, color: '#ff6b35' },
-      { axis: 'Autodebit', value: signals.some(s => s.toLowerCase().includes('autodebit') || s.toLowerCase().includes('failed')) ? 80 : 10, raw: 0, color: '#f59e0b' },
-      { axis: 'UPI Lending', value: signals.some(s => s.toLowerCase().includes('upi') || s.toLowerCase().includes('lender')) ? 75 : 10, raw: 0, color: '#a78bfa' },
-      { axis: 'EMI Burden', value: normalized.emi_amount && normalized.monthly_salary ? Math.min(100, (normalized.emi_amount / normalized.monthly_salary) * 100) : 30, raw: 0, color: '#00d4ff' },
-      { axis: 'ATM Activity', value: signals.some(s => s.toLowerCase().includes('atm')) ? 70 : 10, raw: 0, color: '#06ffa5' },
-    ];
-  }, [shapDrivers, signals, normalized]);
-
-  // ── Radar Canvas ──
-  useEffect(() => {
-    if (!radarRef.current || !radarAxes.length) return;
-    const canvas = radarRef.current;
-    const ctx = canvas.getContext('2d');
-    const dpr = window.devicePixelRatio || 1;
-    const S = 300;
-    canvas.width = S * dpr; canvas.height = S * dpr;
-    ctx.scale(dpr, dpr);
-    const cx = S / 2, cy = S / 2, maxR = 105;
-    const n = radarAxes.length;
-
-    let frame, progress = 0;
-    const draw = () => {
-      progress = Math.min(progress + 0.025, 1);
-      const ease = 1 - Math.pow(1 - progress, 3);
-      ctx.clearRect(0, 0, S, S);
-
-      // Grid rings
-      for (let ring = 1; ring <= 4; ring++) {
-        const r = (ring / 4) * maxR;
-        ctx.beginPath();
-        for (let i = 0; i <= n; i++) {
-          const a = (i / n) * Math.PI * 2 - Math.PI / 2;
-          const x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r;
-          i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
-        }
-        ctx.closePath();
-        ctx.strokeStyle = `rgba(0,212,255,${ring === 4 ? 0.12 : 0.05})`;
-        ctx.lineWidth = 1;
-        ctx.stroke();
-      }
-
-      // Axis lines + labels
-      radarAxes.forEach((d, i) => {
-        const a = (i / n) * Math.PI * 2 - Math.PI / 2;
-        ctx.beginPath(); ctx.moveTo(cx, cy);
-        ctx.lineTo(cx + Math.cos(a) * maxR, cy + Math.sin(a) * maxR);
-        ctx.strokeStyle = hoveredAxis === i ? 'rgba(0,212,255,0.35)' : 'rgba(255,255,255,0.05)';
-        ctx.stroke();
-
-        const lx = cx + Math.cos(a) * (maxR + 18);
-        const ly = cy + Math.sin(a) * (maxR + 18);
-        ctx.fillStyle = hoveredAxis === i ? '#e0e0f0' : '#5a5a7a';
-        ctx.font = '9px "DM Sans", sans-serif';
-        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.fillText(d.axis, lx, ly);
-        if (hoveredAxis === i) {
-          ctx.fillStyle = d.color;
-          ctx.font = 'bold 11px "DM Mono", monospace';
-          ctx.fillText(`${Math.round(d.value * ease)}%`, lx, ly + 13);
-        }
-      });
-
-      // Data fill
-      ctx.beginPath();
-      radarAxes.forEach((d, i) => {
-        const a = (i / n) * Math.PI * 2 - Math.PI / 2;
-        const r = (d.value / 100) * maxR * ease;
-        const x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r;
-        i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
-      });
-      ctx.closePath();
-      ctx.fillStyle = 'rgba(255,71,87,0.1)'; ctx.fill();
-      ctx.strokeStyle = '#ff4757'; ctx.lineWidth = 2;
-      ctx.shadowColor = '#ff475780'; ctx.shadowBlur = 12;
-      ctx.stroke(); ctx.shadowBlur = 0;
-
-      // Data points
-      radarAxes.forEach((d, i) => {
-        const a = (i / n) * Math.PI * 2 - Math.PI / 2;
-        const r = (d.value / 100) * maxR * ease;
-        ctx.beginPath();
-        ctx.arc(cx + Math.cos(a) * r, cy + Math.sin(a) * r, hoveredAxis === i ? 5 : 3.5, 0, Math.PI * 2);
-        ctx.fillStyle = d.color;
-        ctx.shadowColor = d.color; ctx.shadowBlur = 8;
-        ctx.fill(); ctx.shadowBlur = 0;
-      });
-
-      // Center label
-      ctx.fillStyle = riskScore >= 0.7 ? '#ff4757' : riskScore >= 0.4 ? '#ff6b35' : '#06ffa5';
-      ctx.font = 'bold 26px "Syne", sans-serif'; ctx.textAlign = 'center';
-      ctx.fillText(`${(riskScore * 100).toFixed(0)}`, cx, cy - 2);
-      ctx.fillStyle = '#5a5a7a'; ctx.font = '8px "DM Sans", sans-serif';
-      ctx.fillText('RISK SCORE', cx, cy + 14);
-
-      if (progress < 1) frame = requestAnimationFrame(draw);
-    };
-    frame = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(frame);
-  }, [radarAxes, hoveredAxis, riskScore]);
-
-  // ── Pulse Canvas (ECG) ──
-  useEffect(() => {
-    if (!pulseRef.current) return;
-    const canvas = pulseRef.current;
-    const ctx = canvas.getContext('2d');
-    const dpr = window.devicePixelRatio || 1;
-    const W = 440, H = 100;
-    canvas.width = W * dpr; canvas.height = H * dpr;
-    ctx.scale(dpr, dpr);
-    let frame, t = 0;
-
-    const draw = () => {
-      t += 0.04;
-      ctx.clearRect(0, 0, W, H);
-      const baseY = H / 2;
-      const intensity = riskScore;
-      const color = riskScore >= 0.7 ? '#ff4757' : riskScore >= 0.4 ? '#ff6b35' : '#06ffa5';
-
-      ctx.beginPath();
-      for (let x = 0; x < W; x++) {
-        const phase = (x / W) * Math.PI * 8 + t;
-        const beat = phase % (Math.PI * 2);
-        let y = baseY;
-        if (beat > 0.8 && beat < 1.2) y -= Math.sin((beat - 0.8) * Math.PI / 0.4) * 8 * intensity;
-        else if (beat > 1.5 && beat < 2.0) {
-          const q = (beat - 1.5) / 0.5;
-          if (q < 0.3) y += q * 90 * intensity;
-          else if (q < 0.5) y -= (q - 0.3) * 220 * intensity;
-          else if (q < 0.7) y += (q - 0.5) * 150 * intensity;
-          else y -= (q - 0.7) * 30 * intensity;
-        } else if (beat > 2.5 && beat < 3.0) y -= Math.sin((beat - 2.5) * Math.PI / 0.5) * 10 * intensity;
-        y += (Math.random() - 0.5) * 1;
-        x === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
-      }
-      ctx.strokeStyle = color; ctx.lineWidth = 1.5;
-      ctx.shadowColor = `${color}80`; ctx.shadowBlur = 8;
-      ctx.stroke(); ctx.shadowBlur = 0;
-      frame = requestAnimationFrame(draw);
-    };
-    frame = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(frame);
-  }, [riskScore]);
-
-  const handleRadarMouse = (e) => {
-    const rect = radarRef.current.getBoundingClientRect();
-    const mx = e.clientX - rect.left, my = e.clientY - rect.top;
-    const angle = Math.atan2(my - 150, mx - 150);
-    let norm = (angle + Math.PI / 2) / (Math.PI * 2);
-    if (norm < 0) norm += 1;
-    const idx = Math.round(norm * radarAxes.length) % radarAxes.length;
-    const dist = Math.sqrt((mx - 150) ** 2 + (my - 150) ** 2);
-    setHoveredAxis(dist < 140 ? idx : null);
-  };
-
-  const pulseColor = riskScore >= 0.7 ? '#ff4757' : riskScore >= 0.4 ? '#ff6b35' : '#06ffa5';
-
-  return (
-    <div style={{ padding: '0 16px' }}>
-      {/* Row 1 — Radar + Signal Heatmap */}
-      <div style={{ display: 'grid', gridTemplateColumns: '300px 1fr', gap: 16, marginBottom: 16 }}>
-        {/* Spider Radar */}
-        <div style={{
-          background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.06)',
-          borderRadius: 12, padding: 12, textAlign: 'center',
-        }}>
-          <div style={{ fontFamily: "'Syne', sans-serif", fontWeight: 700, fontSize: 12, color: '#e0e0f0', marginBottom: 4, textTransform: 'uppercase', letterSpacing: '1px' }}>
-            🔴 Individual Risk Radar
-          </div>
-          <canvas ref={radarRef} style={{ width: 300, height: 300, cursor: 'crosshair' }}
-            onMouseMove={handleRadarMouse} onMouseLeave={() => setHoveredAxis(null)} />
-        </div>
-
-        {/* Signal Strength Heatmap */}
-        <div style={{
-          background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.06)',
-          borderRadius: 12, padding: 16,
-        }}>
-          <div style={{ fontFamily: "'Syne', sans-serif", fontWeight: 700, fontSize: 12, color: '#e0e0f0', marginBottom: 12, textTransform: 'uppercase', letterSpacing: '1px' }}>
-            ⚡ Signal Strength Matrix
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            {radarAxes.map((ax, i) => (
-              <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8, animation: `fadeSlideLeft 300ms ease ${i * 60}ms both` }}>
-                <span style={{ fontFamily: "'DM Sans', sans-serif", fontSize: 11, color: '#9999bb', width: 100, flexShrink: 0 }}>
-                  {ax.axis}
-                </span>
-                <div style={{ flex: 1, height: 16, borderRadius: 4, background: 'rgba(255,255,255,0.04)', overflow: 'hidden', position: 'relative' }}>
-                  <div style={{
-                    height: '100%', borderRadius: 4,
-                    width: `${ax.value}%`,
-                    background: `linear-gradient(90deg, ${ax.color}40, ${ax.color})`,
-                    boxShadow: `0 0 8px ${ax.color}30`,
-                    transition: 'width 0.8s ease-out',
-                  }} />
-                  <span style={{
-                    position: 'absolute', right: 6, top: '50%', transform: 'translateY(-50%)',
-                    fontFamily: "'DM Mono', monospace", fontSize: 9, color: '#e0e0f0', fontWeight: 600,
-                  }}>
-                    {Math.round(ax.value)}%
-                  </span>
-                </div>
-              </div>
-            ))}
-          </div>
-
-          {/* Context Features (if available) */}
-          {contextData && (
-            <div style={{ marginTop: 16 }}>
-              <div style={{ fontFamily: "'Syne', sans-serif", fontWeight: 700, fontSize: 11, color: '#5a5a7a', marginBottom: 8, textTransform: 'uppercase', letterSpacing: '1px' }}>
-                Context Engine
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 6 }}>
-                {[
-                  { label: 'Type', value: contextData.user_type, color: '#00d4ff' },
-                  { label: 'Season', value: contextData.season, color: '#f59e0b' },
-                  { label: 'Stability', value: `${(contextData.income_stability * 100).toFixed(0)}%`, color: contextData.income_stability > 0.5 ? '#06ffa5' : '#ff4757' },
-                  { label: 'Engagement', value: `${contextData.engagement_score}/100`, color: contextData.engagement_score > 50 ? '#06ffa5' : '#ff6b35' },
-                  { label: 'Anomaly', value: contextData.anomaly_type, color: contextData.anomaly_type === 'NONE' ? '#06ffa5' : '#ff4757' },
-                  { label: 'Confidence', value: `${((contextData.context_confidence || 0) * 100).toFixed(0)}%`, color: '#a78bfa' },
-                ].map((item, i) => (
-                  <div key={i} style={{
-                    background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.04)',
-                    borderRadius: 6, padding: '4px 6px', textAlign: 'center',
-                  }}>
-                    <div style={{ fontFamily: "'DM Mono', monospace", fontSize: 10, color: item.color, fontWeight: 600 }}>{item.value}</div>
-                    <div style={{ fontFamily: "'DM Sans', sans-serif", fontSize: 8, color: '#5a5a7a', textTransform: 'uppercase' }}>{item.label}</div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Row 2 — Heartbeat Pulse */}
-      <div style={{
-        background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.06)',
-        borderRadius: 12, padding: 16,
-      }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-          <span style={{ fontFamily: "'Syne', sans-serif", fontWeight: 700, fontSize: 12, color: '#e0e0f0', textTransform: 'uppercase', letterSpacing: '1px' }}>
-            💓 Stress Pulse — {normalized.name}
-          </span>
-          <span style={{
-            fontFamily: "'Syne', sans-serif", fontWeight: 800, fontSize: 20, color: pulseColor,
-            animation: 'breathe 1.5s ease-in-out infinite',
-          }}>
-            {(riskScore * 100).toFixed(1)}%
-          </span>
-        </div>
-        <canvas ref={pulseRef} style={{ width: '100%', height: 100, borderRadius: 8 }} />
-        <div style={{ display: 'flex', gap: 12, marginTop: 8, justifyContent: 'center' }}>
-          {[
-            { label: 'Product', value: normalized.product_type || '—', color: '#00d4ff' },
-            { label: 'City', value: normalized.city || '—', color: '#a78bfa' },
-            { label: 'EMI/Salary', value: normalized.monthly_salary ? `${((normalized.emi_amount / normalized.monthly_salary) * 100).toFixed(0)}%` : '—', color: (normalized.emi_amount / (normalized.monthly_salary || 1)) > 0.5 ? '#ff4757' : '#06ffa5' },
-            { label: 'Credit Score', value: normalized.credit_score || '—', color: (normalized.credit_score || 700) < 650 ? '#ff4757' : '#06ffa5' },
-          ].map((item, i) => (
-            <div key={i} style={{
-              background: `${item.color}08`, border: `1px solid ${item.color}20`,
-              padding: '4px 12px', borderRadius: 6, textAlign: 'center',
-            }}>
-              <div style={{ fontFamily: "'DM Mono', monospace", fontSize: 11, fontWeight: 600, color: item.color }}>{item.value}</div>
-              <div style={{ fontFamily: "'DM Sans', sans-serif", fontSize: 8, color: '#5a5a7a', textTransform: 'uppercase' }}>{item.label}</div>
-            </div>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-}
 
 // ═══════════════════════════════════════════
 // CUSTOMER MODAL — Enhanced v2.0
@@ -776,6 +230,7 @@ function CustomerModal({ customerId, onClose }) {
   const [timeline, setTimeline] = useState([]);
   const [abilityWilling, setAbilityWilling] = useState({ ability: 0, willingness: 0 });
   const [interventionState, setInterventionState] = useState('idle'); // idle | pressing | sending | done
+  const [interventionResult, setInterventionResult] = useState(null);
   const [contextData, setContextData] = useState(null);
   const [modalTab, setModalTab] = useState('profile'); // 'profile' | 'radar'
 
@@ -831,7 +286,7 @@ function CustomerModal({ customerId, onClose }) {
     setPdfLoading(false);
   };
 
-  const handleIntervention = () => {
+  const handleIntervention = async () => {
     const loanAmt = Number(normalized.loan_amount || 0);
     const emiAmt = Number(normalized.emi_amount || 0);
     const eligible = Boolean(normalized.intervention_eligible ?? (loanAmt > 0 || emiAmt > 0));
@@ -844,18 +299,23 @@ function CustomerModal({ customerId, onClose }) {
       setTimeout(() => toast.remove(), 4000);
       return;
     }
-    setInterventionState('pressing');
-    setTimeout(() => setInterventionState('sending'), 150);
-    setTimeout(() => {
-      setInterventionState('done');
-      // Show toast
-      const toast = document.createElement('div');
-      toast.className = 'toast success';
-      toast.innerHTML = `<span style="font-size:18px">✓</span><span class="toast-text">Intervention Triggered — WhatsApp message queued for ${(detail?.name || customerId)}</span>`;
-      const container = document.getElementById('toast-container') || document.body;
-      container.appendChild(toast);
-      setTimeout(() => toast.remove(), 4000);
-    }, 1500);
+
+    setInterventionState('sending');
+    try {
+      const response = await fetch(`http://localhost:8000/api/interventions/trigger/${customerId}`, {
+        method: 'POST',
+      });
+      if (response.ok) {
+        const data = await response.json();
+        setInterventionResult(data);
+        setInterventionState('done');
+      } else {
+        setInterventionState('idle');
+      }
+    } catch (e) {
+      console.error('Failed to trigger intervention', e);
+      setInterventionState('idle');
+    }
   };
 
   const riskColor = (score) => score >= 0.70 ? 'var(--accent-red)' : score >= 0.40 ? 'var(--accent-orange)' : 'var(--accent-green)';
@@ -920,268 +380,213 @@ function CustomerModal({ customerId, onClose }) {
         </div>
 
         {/* Tab Bar */}
+        {/* Tab Bar */}
         <div style={{
-          display: 'flex', gap: 0, borderBottom: '1px solid rgba(255,255,255,0.06)',
+          display: 'flex',
+          borderBottom: '1px solid rgba(255,255,255,0.06)',
           marginBottom: 0,
         }}>
-          {['profile', 'radar'].map(tab => (
-            <button key={tab} onClick={() => setModalTab(tab)} style={{
-              flex: 1, padding: '10px 0', cursor: 'pointer',
-              fontFamily: "'Syne', sans-serif", fontWeight: 700, fontSize: 12,
-              textTransform: 'uppercase', letterSpacing: '1.5px',
-              background: modalTab === tab
-                ? (tab === 'radar' ? 'rgba(255,71,87,0.06)' : 'rgba(0,212,255,0.06)')
+          <button
+            onClick={() => setModalTab('profile')}
+            style={{
+              flex: 1,
+              padding: '10px 0',
+              cursor: 'pointer',
+              fontFamily: "'Syne', sans-serif",
+              fontWeight: 700,
+              fontSize: 12,
+              textTransform: 'uppercase',
+              letterSpacing: '1.5px',
+              background: modalTab === 'profile'
+                ? 'rgba(0,212,255,0.06)'
                 : 'transparent',
-              color: modalTab === tab
-                ? (tab === 'radar' ? '#ff4757' : '#00d4ff')
+              color: modalTab === 'profile'
+                ? '#00d4ff'
                 : '#5a5a7a',
               border: 'none',
-              borderBottom: modalTab === tab
-                ? `2px solid ${tab === 'radar' ? '#ff4757' : '#00d4ff'}`
+              borderBottom: modalTab === 'profile'
+                ? '2px solid #00d4ff'
                 : '2px solid transparent',
               transition: 'all 200ms ease',
-            }}>
-              {tab === 'profile' ? '📋 Profile & Analysis' : '🔴 Risk Radar'}
-            </button>
-          ))}
+            }}
+          >
+            📋 Profile & Analysis
+          </button>
         </div>
 
         {/* ─── RADAR TAB ─── */}
-        {modalTab === 'radar' && (
-          <div style={{ padding: '16px 0', animation: 'fadeSlideUp 400ms ease' }}>
-            <CustomerRadarView
-              normalized={normalized}
-              detail={detail}
-              contextData={contextData}
-              explanation={explanation}
-              d={d}
-            />
-          </div>
-        )}
 
         {/* ─── PROFILE TAB ─── */}
         {modalTab === 'profile' && (
-        <div className="modal-body">
-          {/* LEFT Column */}
-          <div>
-            {/* Dynamic Timeline */}
-            <StressTimeline timelineEvents={timeline} currentRiskScore={Math.round(normalizedScore)} />
+          <div className="modal-body">
+            {/* LEFT Column */}
+            <div>
 
-            {/* SHAP Attribution */}
-            <div className="section-label" style={{ marginTop: 20 }}>Risk Factor Attribution (SHAP)</div>
-            <div className="shap-bar-container">
-              {topDrivers.map((s, i) => {
-                const val = s.contribution ?? s.abs_contribution ?? s.value ?? 0;
-                const width = (Math.abs(val) / maxShap) * 100;
-                return (
-                  <div key={i} className="shap-row" style={{ animationDelay: `${i * 80}ms` }}>
-                    <span className="shap-label">{(s.feature || '').replace(/_/g, ' ')}</span>
-                    <div className="shap-bar-wrapper">
-                      <div className={`shap-bar ${val >= 0 ? 'positive' : 'negative'}`} style={{ width: `${Math.max(width, 3)}%`, animationDelay: `${i * 80}ms` }}></div>
-                      <span className="shap-value" style={{ color: val >= 0 ? 'var(--accent-red)' : 'var(--accent-green)' }}>
-                        {val >= 0 ? '+' : ''}{val.toFixed(3)}
-                      </span>
+              {/* SHAP Attribution */}
+              <div className="section-label" style={{ marginTop: 20 }}>Risk Factor Attribution (SHAP)</div>
+              <div className="shap-bar-container">
+                {topDrivers.map((s, i) => {
+                  const val = s.contribution ?? s.abs_contribution ?? s.value ?? 0;
+                  const width = (Math.abs(val) / maxShap) * 100;
+                  return (
+                    <div key={i} className="shap-row" style={{ animationDelay: `${i * 80}ms` }}>
+                      <span className="shap-label">{(s.feature || '').replace(/_/g, ' ')}</span>
+                      <div className="shap-bar-wrapper">
+                        <div className={`shap-bar ${val >= 0 ? 'positive' : 'negative'}`} style={{ width: `${Math.max(width, 3)}%`, animationDelay: `${i * 80}ms` }}></div>
+                        <span className="shap-value" style={{ color: val >= 0 ? 'var(--accent-red)' : 'var(--accent-green)' }}>
+                          {val >= 0 ? '+' : ''}{val.toFixed(3)}
+                        </span>
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Risk Trajectory Chart */}
-            <div className="section-label" style={{ marginTop: 24 }}>Risk Trajectory — 52 Weeks</div>
-            <ResponsiveContainer width="100%" height={180}>
-              <LineChart data={history}>
-                <CartesianGrid stroke="rgba(255,255,255,0.04)" strokeDasharray="3 3" />
-                <XAxis dataKey="week_number" tick={{ fontFamily: 'DM Mono', fontSize: 10, fill: '#5a5a7a' }} />
-                <YAxis domain={[0, 1]} tick={{ fontFamily: 'DM Mono', fontSize: 10, fill: '#5a5a7a' }} />
-                <ReferenceLine y={0.70} stroke="#ff4757" strokeDasharray="3 3" strokeOpacity={0.5} />
-                <ReferenceLine y={0.40} stroke="#ff6b35" strokeDasharray="3 3" strokeOpacity={0.5} />
-                <Tooltip contentStyle={{ background: '#151525', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 8, fontSize: 12 }} />
-                <Line type="step" dataKey="risk_score" stroke="#00d4ff" strokeWidth={2} dot={false} animationDuration={1400} />
-              </LineChart>
-            </ResponsiveContainer>
-          </div>
-
-          {/* RIGHT Column */}
-          <div>
-            {/* Ability vs Willingness */}
-            <div className="section-label">Ability vs Willingness to Pay</div>
-            <div style={{ display: 'flex', gap: 16, justifyContent: 'center', marginBottom: 8 }}>
-              <ProgressRing value={Math.round(abilityWilling.ability)} label="Ability" color={abilityWilling.ability < 50 ? "#ff4757" : "#06ffa5"} size={90} />
-              <ProgressRing value={Math.round(abilityWilling.willingness)} label="Willingness" color={abilityWilling.willingness < 50 ? "#ff4757" : "#06ffa5"} size={90} />
-            </div>
-            {abilityWilling.ability > 40 && abilityWilling.willingness < 50 && (
-              <div style={{
-                textAlign: 'center', padding: '6px 12px', borderRadius: 6,
-                background: 'rgba(245,158,11,0.08)', border: '1px solid rgba(245,158,11,0.2)',
-                fontFamily: "'DM Sans', sans-serif", fontSize: 11, color: '#f59e0b',
-                animation: 'dotBlink 2s infinite',
-              }}>
-                ⚠ Strategic Defaulter Risk: Detected
+                  );
+                })}
               </div>
-            )}
 
-            {/* Profile */}
-            <div className="section-label" style={{ marginTop: 20 }}>Customer Profile</div>
-            <div className="profile-card">
-              {[
-                ['Monthly Salary', `₹${Number(normalized.monthly_salary || 0).toLocaleString()}`],
-                ['EMI Amount', `₹${Number(normalized.emi_amount || 0).toLocaleString()}`],
-                ['Credit Score', normalized.credit_score ?? 'N/A'],
-                ['Utilization', `${(Number(normalized.credit_utilization || 0) * 100).toFixed(1)}%`],
-                ['Loan Amount', `₹${Number(normalized.loan_amount || 0).toLocaleString()}`],
-                ['Age', normalized.age ?? 'N/A'],
-              ].map(([label, value], i) => (
-                <div key={i} className="profile-row">
-                  <span className="label">{label}</span>
-                  <span className="value">{value}</span>
-                </div>
-              ))}
             </div>
 
-            {/* Context Engine Intelligence */}
-            {contextData && (
-              <div style={{ marginTop: 16 }}>
-                <div className="section-label">Context Intelligence Engine</div>
+            {/* RIGHT Column */}
+            <div>
+              {/* Ability vs Willingness */}
+              <div className="section-label">Ability vs Willingness to Pay</div>
+              <div style={{ display: 'flex', gap: 16, justifyContent: 'center', marginBottom: 8 }}>
+                <ProgressRing value={Math.round((abilityWilling.ability || 0) * 100)} label="Ability" color={(abilityWilling.ability || 0) < 0.50 ? "#ff4757" : "#06ffa5"} size={90} />
+                <ProgressRing value={Math.round((abilityWilling.willingness || 0) * 100)} label="Willingness" color={(abilityWilling.willingness || 0) < 0.50 ? "#ff4757" : "#06ffa5"} size={90} />
+              </div>
+              {(abilityWilling.ability || 0) > 0.40 && (abilityWilling.willingness || 0) < 0.50 && (
                 <div style={{
-                  display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8,
-                  marginBottom: 12,
+                  textAlign: 'center', padding: '6px 12px', borderRadius: 6,
+                  background: 'rgba(245,158,11,0.08)', border: '1px solid rgba(245,158,11,0.2)',
+                  fontFamily: "'DM Sans', sans-serif", fontSize: 11, color: '#f59e0b',
+                  animation: 'dotBlink 2s infinite',
                 }}>
-                  {[
-                    { label: 'User Type', value: contextData.user_type, icon: '👤', color: '#00d4ff' },
-                    { label: 'Season', value: contextData.season, icon: '📅', color: '#f59e0b' },
-                    { label: 'Engagement', value: `${contextData.engagement_score}/100`, icon: '📱', color: contextData.engagement_score > 50 ? '#06ffa5' : '#ff6b35' },
-                    { label: 'Income Stability', value: `${(contextData.income_stability * 100).toFixed(0)}%`, icon: '💰', color: contextData.income_stability > 0.5 ? '#06ffa5' : '#ff4757' },
-                    { label: 'Anomaly Type', value: contextData.anomaly_type, icon: '⚡', color: contextData.anomaly_type === 'NONE' ? '#06ffa5' : contextData.anomaly_type === 'MULTI_SIGNAL' ? '#ff4757' : '#ff6b35' },
-                    { label: 'Context Conf.', value: `${((contextData.context_confidence || 0) * 100).toFixed(0)}%`, icon: '🎯', color: (contextData.context_confidence || 0) > 0.7 ? '#06ffa5' : '#ff6b35' },
-                  ].map((item, i) => (
-                    <div key={i} style={{
-                      background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.06)',
-                      borderRadius: 8, padding: '8px 10px', textAlign: 'center',
-                    }}>
-                      <div style={{ fontSize: 14, marginBottom: 2 }}>{item.icon}</div>
-                      <div style={{ fontFamily: "'DM Mono', monospace", fontSize: 11, color: item.color, fontWeight: 600 }}>
-                        {item.value}
+                  ⚠ Strategic Defaulter Risk: Detected
+                </div>
+              )}
+
+              {/* Profile */}
+              <div className="section-label" style={{ marginTop: 20 }}>Customer Profile</div>
+              <div className="profile-card">
+                {[
+                  ['Monthly Salary', `₹${Number(normalized.monthly_salary || 0).toLocaleString()}`],
+                  ['EMI Amount', `₹${Number(normalized.emi_amount || 0).toLocaleString()}`],
+                  ['Credit Score', normalized.credit_score ?? 'N/A'],
+                  ['Utilization', `${(Number(normalized.credit_utilization || 0) * 100).toFixed(1)}%`],
+                  ['Loan Amount', `₹${Number(normalized.loan_amount || 0).toLocaleString()}`],
+                  ['Age', normalized.age ?? 'N/A'],
+                ].map(([label, value], i) => (
+                  <div key={i} className="profile-row">
+                    <span className="label">{label}</span>
+                    <span className="value">{value}</span>
+                  </div>
+                ))}
+              </div>
+
+              {/* AI Narrative with Typing Effect */}
+              <div className="ai-card" style={{ marginTop: 16 }}>
+                <div className="title">AI-Generated Risk Narrative</div>
+                <div className="text" style={{ fontFamily: "'DM Mono', monospace", fontSize: 13, lineHeight: 1.7 }}>
+                  {typedExplanation}
+                  {!typingDone && <span className="typing-cursor" />}
+                </div>
+              </div>
+
+              {/* Action Buttons */}
+              <div style={{ marginTop: 16, display: 'flex', gap: 12 }}>
+                <button
+                  onClick={handleIntervention}
+                  disabled={interventionState !== 'idle' || !normalized.intervention_eligible}
+                  style={{
+                    flex: 1, padding: '12px 20px', borderRadius: 10, cursor: 'pointer',
+                    fontFamily: "'Syne', sans-serif", fontWeight: 600, fontSize: 14,
+                    transition: 'all 200ms',
+                    transform: interventionState === 'pressing' ? 'scale(0.96)' : 'scale(1)',
+                    background: interventionState === 'done'
+                      ? 'rgba(6,255,165,0.2)' : 'linear-gradient(135deg, #00d4ff, #0088bb)',
+                    color: interventionState === 'done' ? '#06ffa5' : '#0a0a0f',
+                    border: interventionState === 'done' ? '1px solid var(--accent-green)' : 'none',
+                    opacity: normalized.intervention_eligible ? 1 : 0.5,
+                  }}
+                >
+                  {interventionState === 'sending' ? (
+                    <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
+                      <span className="spinner" style={{ width: 14, height: 14 }}></span> Triggering...
+                    </span>
+                  ) : interventionState === 'done' ? '✓ Intervention Triggered' : 'Trigger Intervention →'}
+                </button>
+
+                <button onClick={handleDownloadPDF} disabled={pdfLoading}
+                  style={{
+                    flex: 1, padding: '12px 20px', borderRadius: 10,
+                    background: 'linear-gradient(135deg, rgba(124,58,237,0.15), rgba(0,212,255,0.1))',
+                    border: '1px solid rgba(124,58,237,0.35)', color: '#c4b5fd', cursor: 'pointer',
+                    fontFamily: "'DM Sans', sans-serif", fontSize: 13, fontWeight: 600,
+                    display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
+                  }}>
+                  {pdfLoading ? <><span className="spinner" style={{ width: 14, height: 14 }}></span> Generating...</> : (
+                    <>
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="#c4b5fd"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z" /></svg>
+                      Download PDF
+                    </>
+                  )}
+                </button>
+              </div>
+              {!normalized.intervention_eligible && (
+                <div style={{
+                  marginTop: 8, fontFamily: "'DM Sans', sans-serif", fontSize: 12,
+                  color: 'var(--accent-amber)', background: 'rgba(245,158,11,0.08)',
+                  border: '1px solid rgba(245,158,11,0.2)', borderRadius: 8, padding: '8px 10px'
+                }}>
+                  Contact disabled: customer has no active loan amount/EMI exposure.
+                </div>
+              )}
+              {interventionResult && (
+                <div style={{
+                  marginTop: 12, padding: '16px', borderRadius: 8,
+                  background: 'var(--bg-surface-2)', border: '1px solid rgba(0,212,255,0.2)',
+                  boxShadow: '0 4px 12px rgba(0,0,0,0.2)'
+                }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+                    <div style={{ fontFamily: "'DM Mono', monospace", fontSize: 11, color: '#00d4ff', fontWeight: 600 }}>
+                      SYSTEM RESPONSE: {interventionResult.offer_category}
+                    </div>
+                    {interventionResult.fairness_check?.flag === "CLEAR" && (
+                      <div style={{ fontSize: 10, background: 'rgba(16,185,129,0.1)', color: '#10b981', padding: '2px 6px', borderRadius: 4 }}>
+                        FAIRNESS: CLEAR
                       </div>
-                      <div style={{ fontFamily: "'DM Sans', sans-serif", fontSize: 9, color: '#5a5a7a', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                        {item.label}
+                    )}
+                  </div>
+
+                  <div style={{ marginBottom: 12 }}>
+                    <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>
+                      {interventionResult.recommended_offer}
+                    </div>
+                    <div style={{ fontSize: 11, color: '#b0b0cc', marginTop: 2 }}>
+                      via {interventionResult.channel} ({interventionResult.timing_optimizer})
+                    </div>
+                  </div>
+
+                  <div style={{
+                    padding: '8px 12px', background: 'rgba(255,255,255,0.03)',
+                    borderRadius: 6, fontSize: 12, color: 'var(--text-muted)', fontStyle: 'italic',
+                    marginBottom: 12, borderLeft: '2px solid rgba(255,255,255,0.1)'
+                  }}>
+                    "{interventionResult.message}"
+                  </div>
+
+                  {interventionResult.financial_impact && (
+                    <div style={{ display: 'flex', gap: 16, marginTop: 8, fontFamily: "'DM Mono', monospace", fontSize: 11 }}>
+                      <div style={{ color: '#06ffa5' }}>
+                        Recovery Gain: +₹{(interventionResult.financial_impact.recovery_gain || 0).toLocaleString()}
+                      </div>
+                      <div style={{ color: '#00d4ff' }}>
+                        Cost Saved: ₹{(interventionResult.financial_impact.cost_savings || 0).toLocaleString()}
                       </div>
                     </div>
-                  ))}
+                  )}
                 </div>
-
-                {contextData.seasonal_dampening !== 0 && (
-                  <div style={{
-                    padding: '6px 10px', borderRadius: 6, marginBottom: 8,
-                    background: 'rgba(0,212,255,0.06)', border: '1px solid rgba(0,212,255,0.15)',
-                    fontFamily: "'DM Mono', monospace", fontSize: 11, color: '#7dd3fc',
-                  }}>
-                    📊 Seasonal Adjustment: {contextData.seasonal_dampening > 0 ? '+' : ''}{(contextData.seasonal_dampening * 100).toFixed(1)}% (context: {contextData.season})
-                  </div>
-                )}
-
-                {/* Edge Case Alerts */}
-                {contextData.edge_cases && contextData.edge_cases.filter(ec => ec.type !== 'HIDDEN_BORROWING').length > 0 && (
-                  <div style={{ display: 'grid', gap: 6 }}>
-                    {contextData.edge_cases.filter(ec => ec.type !== 'HIDDEN_BORROWING').map((ec, i) => {
-                      const sevColor = ec.severity === 'HIGH' ? '#ff4757' : ec.severity === 'MEDIUM' ? '#ff6b35' : '#f59e0b';
-                      return (
-                        <div key={i} style={{
-                          background: `${sevColor}08`, border: `1px solid ${sevColor}25`,
-                          borderLeft: `3px solid ${sevColor}`, borderRadius: 8, padding: '10px 12px',
-                          animation: ec.severity === 'HIGH' ? 'redPulse 2s infinite' : 'none',
-                        }}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-                            <span style={{
-                              fontFamily: "'Syne', sans-serif", fontWeight: 700, fontSize: 12, color: sevColor,
-                            }}>
-                              ⚠ {ec.name}
-                            </span>
-                            <span style={{
-                              fontFamily: "'DM Mono', monospace", fontSize: 9, padding: '2px 6px',
-                              borderRadius: 4, background: `${sevColor}15`, color: sevColor,
-                            }}>
-                              {ec.severity} • {(ec.confidence * 100).toFixed(0)}% conf
-                            </span>
-                          </div>
-                          <div style={{ fontFamily: "'DM Sans', sans-serif", fontSize: 11, color: '#b0b0cc', lineHeight: 1.5 }}>
-                            {ec.description}
-                          </div>
-                          <div style={{
-                            marginTop: 4, fontFamily: "'DM Mono', monospace", fontSize: 10,
-                            color: '#06ffa5', background: 'rgba(6,255,165,0.06)',
-                            padding: '3px 6px', borderRadius: 4, display: 'inline-block',
-                          }}>
-                            → {ec.action}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* AI Narrative with Typing Effect */}
-            <div className="ai-card" style={{ marginTop: 16 }}>
-              <div className="title">AI-Generated Risk Narrative</div>
-              <div className="text" style={{ fontFamily: "'DM Mono', monospace", fontSize: 13, lineHeight: 1.7 }}>
-                {typedExplanation}
-                {!typingDone && <span className="typing-cursor" />}
-              </div>
+              )}
             </div>
-
-            {/* Action Buttons */}
-            <div style={{ marginTop: 16, display: 'flex', gap: 12 }}>
-              <button
-                onClick={handleIntervention}
-                disabled={interventionState !== 'idle' || !normalized.intervention_eligible}
-                style={{
-                  flex: 1, padding: '12px 20px', borderRadius: 10, cursor: 'pointer',
-                  fontFamily: "'Syne', sans-serif", fontWeight: 600, fontSize: 14,
-                  transition: 'all 200ms',
-                  transform: interventionState === 'pressing' ? 'scale(0.96)' : 'scale(1)',
-                  background: interventionState === 'done'
-                    ? 'rgba(6,255,165,0.2)' : 'linear-gradient(135deg, #00d4ff, #0088bb)',
-                  color: interventionState === 'done' ? '#06ffa5' : '#0a0a0f',
-                  border: interventionState === 'done' ? '1px solid var(--accent-green)' : 'none',
-                  opacity: normalized.intervention_eligible ? 1 : 0.5,
-                }}
-              >
-                {interventionState === 'sending' ? (
-                  <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
-                    <span className="spinner" style={{ width: 14, height: 14 }}></span> Triggering...
-                  </span>
-                ) : interventionState === 'done' ? '✓ Intervention Triggered' : 'Trigger Intervention →'}
-              </button>
-
-              <button onClick={handleDownloadPDF} disabled={pdfLoading}
-                style={{
-                  flex: 1, padding: '12px 20px', borderRadius: 10,
-                  background: 'linear-gradient(135deg, rgba(124,58,237,0.15), rgba(0,212,255,0.1))',
-                  border: '1px solid rgba(124,58,237,0.35)', color: '#c4b5fd', cursor: 'pointer',
-                  fontFamily: "'DM Sans', sans-serif", fontSize: 13, fontWeight: 600,
-                  display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
-                }}>
-                {pdfLoading ? <><span className="spinner" style={{ width: 14, height: 14 }}></span> Generating...</> : (
-                  <>
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="#c4b5fd"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z" /></svg>
-                    Download PDF
-                  </>
-                )}
-              </button>
-            </div>
-            {!normalized.intervention_eligible && (
-              <div style={{
-                marginTop: 8, fontFamily: "'DM Sans', sans-serif", fontSize: 12,
-                color: 'var(--accent-amber)', background: 'rgba(245,158,11,0.08)',
-                border: '1px solid rgba(245,158,11,0.2)', borderRadius: 8, padding: '8px 10px'
-              }}>
-                Contact disabled: customer has no active loan amount/EMI exposure.
-              </div>
-            )}
           </div>
-        </div>
         )}
       </div>
     </div>
@@ -1204,7 +609,30 @@ export default function LiveFlagging() {
   const [page, setPage] = useState(1);
   const [expandedSignals, setExpandedSignals] = useState({});
   const [selectedRows, setSelectedRows] = useState([]);
+  /** Side panel: full risk JSON from API (`risk_payload` = scored_customers.json row). */
+  const [riskJsonFor, setRiskJsonFor] = useState(null);
+  /** Rows per page in the table (Top N users use the same cap). */
   const limit = 50;
+  const TOP_N = 500;
+
+  const buildRiskJsonPayload = (c) => {
+    if (c.risk_payload && typeof c.risk_payload === 'object') return c.risk_payload;
+    return {
+      _note:
+        'No scored_customers.json record for this customer_id. Generate with: python backend/generate_scored_customers.py',
+      customer_id: c.customer_id,
+      name: c.name,
+      city: c.city,
+      product_type: c.product_type,
+      risk_score: c.risk_score,
+      risk_level: c.risk_level,
+      top_signal: c.top_signal,
+      recent_signals: c.recent_signals,
+      anomaly_flag: c.anomaly_flag,
+      intervention_eligible: c.intervention_eligible,
+      sparkline: c.sparkline,
+    };
+  };
 
   const toggleSelectAll = () => {
     const currentPageIds = filtered.slice((page - 1) * limit, page * limit).map(c => c.customer_id);
@@ -1224,11 +652,19 @@ export default function LiveFlagging() {
     return () => clearTimeout(t);
   }, [search]);
 
+  useEffect(() => {
+    setPage(1);
+  }, [filter, debouncedSearch]);
+
   const fetchData = useCallback(() => {
     const riskLevel = filter === 'All' ? null : filter.toUpperCase();
-    const queryLimit = debouncedSearch ? 10000 : 600;
+    const queryLimit = debouncedSearch ? 10000 : TOP_N;
     getAtRiskCustomers(null, 0.0, queryLimit, riskLevel, debouncedSearch).then(data => {
-      setCustomers(data || []);
+      const rows = Array.isArray(data) ? data : [];
+      const sorted = [...rows].sort(
+        (a, b) => (Number(b.risk_score) || 0) - (Number(a.risk_score) || 0)
+      );
+      setCustomers(sorted.slice(0, TOP_N));
       setLoading(false);
     }).catch(() => {
       setCustomers([]);
@@ -1237,8 +673,10 @@ export default function LiveFlagging() {
   }, [filter, debouncedSearch]);
 
   useEffect(() => {
-    setLoading(false);
-  }, []);
+    setLoading(true);
+    fetchData();
+    getLatestStream().then(data => setStreamData(data || [])).catch(() => setStreamData([]));
+  }, [fetchData]);
 
   useEffect(() => {
     if (liveOn || streamPanelOpen) {
@@ -1258,16 +696,15 @@ export default function LiveFlagging() {
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, [fetchData]);
 
-  // For 'Pure Simulation' mode: the table ONLY contains results from the live stream.
-  // Static training data is excluded to match the terminal behavior.
-  const allInTable = streamData.map(s => ({...s, isLive: true}));
-  
+  /** Top 50 users by risk score from `/api/customers/at-risk` (already sorted server-side; we re-sort defensively). */
+  const allInTable = customers.map((c) => ({ ...c, isLive: false }));
+
   const filtered = allInTable
     .filter(c => {
       const matchesFilter = filter === 'All' ? true : c.risk_level === filter.toUpperCase();
-      const matchesSearch = !debouncedSearch || 
-                           c.customer_id.toLowerCase().includes(debouncedSearch.toLowerCase()) || 
-                           c.name.toLowerCase().includes(debouncedSearch.toLowerCase());
+      const matchesSearch = !debouncedSearch ||
+        String(c.customer_id || '').toLowerCase().includes(debouncedSearch.toLowerCase()) ||
+        String(c.name || '').toLowerCase().includes(debouncedSearch.toLowerCase());
       return matchesFilter && matchesSearch;
     });
 
@@ -1282,8 +719,10 @@ export default function LiveFlagging() {
     <div>
       <div className="page-header" style={{ animation: 'fadeSlideDown 500ms ease' }}>
         <div>
-          <h1>Live Simulation Monitor</h1>
-          <p className="subtitle">Real-time risk identifying — fetching new data every 2 seconds from the simulation stream</p>
+          <h1>Live Flagging</h1>
+          <p className="subtitle">
+            Top {TOP_N} customers by risk score — refreshed every 2s when live monitoring is on; stream panel shows simulation feed
+          </p>
         </div>
         <div style={{ display: 'flex', gap: 12 }}>
           <button className={`btn-stream ${streamPanelOpen ? 'active' : ''}`} onClick={() => setStreamPanelOpen(true)}>
@@ -1319,8 +758,8 @@ export default function LiveFlagging() {
                 </div>
               )) : (
                 <div style={{ textAlign: 'center', padding: '20px 0', opacity: 0.5 }}>
-                  No simulation stream detected. 
-                  <br/>
+                  No simulation stream detected.
+                  <br />
                   Run: <code>python backend/run_simulation_stream.py</code>
                 </div>
               )}
@@ -1340,7 +779,7 @@ export default function LiveFlagging() {
             <button key={f} className={`filter-pill ${filter === f ? `active ${f.toLowerCase()}` : ''}`} onClick={() => setFilter(f)}>{f}</button>
           ))}
         </div>
-        <span className="count-badge">Showing {filtered.length} of {customers.length}</span>
+        <span className="count-badge">Top {TOP_N} — showing {filtered.length} row{filtered.length !== 1 ? 's' : ''}</span>
       </div>
 
       <div className="table-container">
@@ -1354,6 +793,7 @@ export default function LiveFlagging() {
               <col className="col-anomaly" />
               <col className="col-signals" />
               <col className="col-trend" />
+              <col className="col-action" />
               <col className="col-action" />
             </colgroup>
             <thead>
@@ -1372,16 +812,17 @@ export default function LiveFlagging() {
                 <th>Anomaly</th>
                 <th>Signals</th>
                 <th>Loan Type</th>
+                <th>Risk JSON</th>
                 <th>Action</th>
               </tr>
             </thead>
             <tbody>
               {loading ? Array(5).fill(0).map((_, i) => (
-                <tr key={i}><td colSpan="8"><div className="shimmer" style={{ height: 20, margin: '8px 0' }}></div></td></tr>
+                <tr key={i}><td colSpan="9"><div className="shimmer" style={{ height: 20, margin: '8px 0' }}></div></td></tr>
               )) : filtered.slice((page - 1) * limit, page * limit).map((c, i) => (
                 <tr key={c.customer_id}
                   className={`risk-row ${c.risk_level?.toLowerCase()}-risk ${c.risk_level === 'HIGH' ? 'high-priority' : ''} ${selectedRows.includes(c.customer_id) ? 'selected' : ''} ${c.isLive ? 'live-simulation-row' : ''}`}
-                  style={{ 
+                  style={{
                     animation: `fadeSlideUp 300ms ease ${Math.min(i, 8) * 60}ms both`,
                     borderLeft: c.isLive ? '4px solid var(--accent-cyan)' : undefined,
                     background: c.isLive ? 'rgba(0, 212, 255, 0.05)' : undefined
@@ -1439,6 +880,21 @@ export default function LiveFlagging() {
                       <span style={{ color: '#5a5a7a', fontSize: 12 }}>—</span>
                     )}
                   </td>
+                  <td>
+                    <button
+                      type="button"
+                      className="btn-inspect"
+                      style={{ fontSize: 11, padding: '6px 10px' }}
+                      title={c.risk_payload ? 'Open full scored JSON from backend' : 'Open JSON (table fields only — generate scored_customers.json for full model output)'}
+                      onClick={() => setRiskJsonFor({
+                        id: c.customer_id,
+                        payload: buildRiskJsonPayload(c),
+                        fromFile: Boolean(c.risk_payload),
+                      })}
+                    >
+                      {c.risk_payload ? 'View JSON' : 'View JSON *'}
+                    </button>
+                  </td>
                   <td><button className="btn-inspect" onClick={() => setSelectedCustomer(c.customer_id)}>Inspect →</button></td>
                 </tr>
               ))}
@@ -1467,6 +923,59 @@ export default function LiveFlagging() {
           <div className="bulk-count">{selectedRows.length} CUSTOMERS SELECTED</div>
           <button className="bulk-btn" onClick={() => alert(`Triggering ensemble intervention for ${selectedRows.length} customers...`)}>⚡ Bulk Intervene</button>
           <button className="bulk-btn secondary" onClick={() => setSelectedRows([])}>Cancel</button>
+        </div>
+      )}
+
+      {riskJsonFor && (
+        <div className="side-panel-overlay" onClick={() => setRiskJsonFor(null)}>
+          <div
+            className="side-panel"
+            onClick={(e) => e.stopPropagation()}
+            style={{ maxWidth: 640, maxHeight: '90vh', display: 'flex', flexDirection: 'column' }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 12, gap: 12 }}>
+              <div>
+                <h3 style={{ margin: 0 }}>Risk score JSON</h3>
+                <p className="subtitle" style={{ margin: '6px 0 0' }}>
+                  {riskJsonFor.id}
+                  {riskJsonFor.fromFile
+                    ? ' — full record from scored_customers.json (via API risk_payload)'
+                    : ' — table fields only (no matching scored JSON row)'}
+                </p>
+              </div>
+              <button type="button" className="modal-close" onClick={() => setRiskJsonFor(null)} aria-label="Close">×</button>
+            </div>
+            <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
+              <button
+                type="button"
+                className="btn-inspect"
+                onClick={() => {
+                  navigator.clipboard.writeText(JSON.stringify(riskJsonFor.payload, null, 2)).catch(() => { });
+                }}
+              >
+                Copy JSON
+              </button>
+            </div>
+            <pre
+              style={{
+                margin: 0,
+                flex: 1,
+                overflow: 'auto',
+                padding: 12,
+                borderRadius: 10,
+                background: 'rgba(0,0,0,0.35)',
+                border: '1px solid rgba(255,255,255,0.08)',
+                fontFamily: "'DM Mono', ui-monospace, monospace",
+                fontSize: 11,
+                lineHeight: 1.45,
+                color: '#c8cce8',
+                whiteSpace: 'pre-wrap',
+                wordBreak: 'break-word',
+              }}
+            >
+              {JSON.stringify(riskJsonFor.payload, null, 2)}
+            </pre>
+          </div>
         </div>
       )}
 

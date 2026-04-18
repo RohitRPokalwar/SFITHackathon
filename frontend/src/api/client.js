@@ -1,6 +1,13 @@
 import axios from 'axios';
 
-const API_BASE = 'http://localhost:8000';
+/**
+ * Backend base URL. Override for a different host/port (LAN, Docker, cloud).
+ * Create `frontend/.env.local` with e.g. VITE_API_BASE_URL=http://192.168.1.10:8000
+ * @see https://vitejs.dev/guide/env-and-mode.html
+ */
+export const API_BASE =
+  import.meta.env.VITE_API_BASE_URL?.trim() || 'http://localhost:8000';
+
 let token = null;
 
 const api = axios.create({ baseURL: API_BASE });
@@ -84,20 +91,8 @@ export async function getOverviewMetrics() {
 
 // ── Direct Model Prediction (No Auth Required) ──
 
-export async function predictRisk(features) {
-  const res = await api.post('/api/predict', features);
-  return res.data;
-}
+// Removed
 
-export async function getModelInfo() {
-  const res = await api.get('/api/model-info');
-  return res.data;
-}
-
-export async function predictBatch(loans) {
-  const res = await api.post('/api/predict/batch', loans);
-  return res.data;
-}
 
 // ── Landing Page Metrics ──
 export async function getLandingMetrics() {

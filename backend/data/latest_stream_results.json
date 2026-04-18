@@ -1,0 +1,112 @@
+[
+  {
+    "customer_id": "USR-111968",
+    "name": "Rahul Mehta",
+    "city": "Ahmedabad",
+    "timestamp": "02:37:31",
+    "risk_score": 0.9521,
+    "risk_level": "HIGH",
+    "anomaly": true,
+    "explanation": "This customer is assessed at HIGH risk (95.2%). Key drivers: discretionary spend 7d (strong, increasing risk), credit utilization (strong, increasing risk), net cashflow 7d (strong, increasing risk). LightGBM=96.4%, LSTM=93.0%.",
+    "latency_ms": 32.62
+  },
+  {
+    "customer_id": "USR-114981",
+    "name": "Priya Agarwal",
+    "city": "Jaipur",
+    "timestamp": "02:37:29",
+    "risk_score": 0.9521,
+    "risk_level": "HIGH",
+    "anomaly": true,
+    "explanation": "This customer is assessed at HIGH risk (95.2%). Key drivers: discretionary spend 7d (strong, increasing risk), credit utilization (strong, increasing risk), stress level (strong, increasing risk). LightGBM=95.9%, LSTM=93.9%.",
+    "latency_ms": 21.23
+  },
+  {
+    "customer_id": "USR-112089",
+    "name": "Kiran Sharma",
+    "city": "Hyderabad",
+    "timestamp": "02:37:27",
+    "risk_score": 0.953,
+    "risk_level": "HIGH",
+    "anomaly": true,
+    "explanation": "This customer is assessed at HIGH risk (95.3%). Key drivers: credit utilization (strong, increasing risk), net cashflow 7d (strong, increasing risk), failed autodebit count (strong, increasing risk). LightGBM=97.8%, LSTM=90.6%.",
+    "latency_ms": 18.22
+  },
+  {
+    "customer_id": "USR-100090",
+    "name": "Manoj Kumar",
+    "city": "Kolkata",
+    "timestamp": "02:37:25",
+    "risk_score": 0.953,
+    "risk_level": "HIGH",
+    "anomaly": true,
+    "explanation": "This customer is assessed at HIGH risk (95.3%). Key drivers: net cashflow 7d (strong, increasing risk), credit utilization (strong, increasing risk), failed autodebit count (strong, increasing risk). LightGBM=97.5%, LSTM=91.1%.",
+    "latency_ms": 12.77
+  },
+  {
+    "customer_id": "USR-111737",
+    "name": "Amit Mishra",
+    "city": "Delhi",
+    "timestamp": "02:37:23",
+    "risk_score": 0.9541,
+    "risk_level": "HIGH",
+    "anomaly": true,
+    "explanation": "This customer is assessed at HIGH risk (95.4%). Key drivers: net cashflow 7d (strong, increasing risk), credit utilization (strong, increasing risk), discretionary spend 7d (strong, increasing risk). LightGBM=96.5%, LSTM=93.4%.",
+    "latency_ms": 43.2
+  },
+  {
+    "customer_id": "USR-111530",
+    "name": "Sneha Joshi",
+    "city": "Pune",
+    "timestamp": "02:37:21",
+    "risk_score": 0.9578,
+    "risk_level": "HIGH",
+    "anomaly": true,
+    "explanation": "This customer is assessed at HIGH risk (95.8%). Key drivers: net cashflow 7d (strong, increasing risk), credit utilization (strong, increasing risk), failed autodebit count (strong, increasing risk). LightGBM=97.8%, LSTM=92.1%.",
+    "latency_ms": 41.6
+  },
+  {
+    "customer_id": "USR-111908",
+    "name": "Pooja Bhat",
+    "city": "Pune",
+    "timestamp": "02:37:19",
+    "risk_score": 0.9611,
+    "risk_level": "HIGH",
+    "anomaly": true,
+    "explanation": "This customer is assessed at HIGH risk (96.1%). Key drivers: discretionary spend 7d (strong, increasing risk), credit utilization (strong, increasing risk), failed autodebit count (strong, increasing risk). LightGBM=97.1%, LSTM=94.3%.",
+    "latency_ms": 33.2
+  },
+  {
+    "customer_id": "USR-112004",
+    "name": "Meera Sharma",
+    "city": "Kolkata",
+    "timestamp": "02:37:17",
+    "risk_score": 0.9633,
+    "risk_level": "HIGH",
+    "anomaly": true,
+    "explanation": "This customer is assessed at HIGH risk (96.3%). Key drivers: net cashflow 7d (strong, increasing risk), credit utilization (strong, increasing risk), failed autodebit count (strong, increasing risk). LightGBM=96.8%, LSTM=95.5%.",
+    "latency_ms": 31.2
+  },
+  {
+    "customer_id": "USR-114982",
+    "name": "Riya Nair",
+    "city": "Jaipur",
+    "timestamp": "02:37:15",
+    "risk_score": 0.9642,
+    "risk_level": "HIGH",
+    "anomaly": true,
+    "explanation": "This customer is assessed at HIGH risk (96.4%). Key drivers: net cashflow 7d (strong, increasing risk), credit utilization (strong, increasing risk), failed autodebit count (strong, increasing risk). LightGBM=97.1%, LSTM=95.2%.",
+    "latency_ms": 22.86
+  },
+  {
+    "customer_id": "USR-111487",
+    "name": "Rohit Bhat",
+    "city": "Ahmedabad",
+    "timestamp": "02:37:13",
+    "risk_score": 0.9657,
+    "risk_level": "HIGH",
+    "anomaly": true,
+    "explanation": "This customer is assessed at HIGH risk (96.6%). Key drivers: net cashflow 7d (strong, increasing risk), credit utilization (strong, increasing risk), failed autodebit count (strong, increasing risk). LightGBM=97.6%, LSTM=94.7%.",
+    "latency_ms": 27.01
+  }
+]
